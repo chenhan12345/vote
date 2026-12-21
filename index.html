@@ -574,6 +574,7 @@
           <div class="card" style="padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
               <button id="btnResToggleStats" class="btn btn-sm" type="button">🙈 隱藏統計結果</button>
+              <button id="btnToggleCorrect" class="btn btn-sm" type="button">👁️ 公佈正解</button>
               <button id="btnResToggleLock" class="btn btn-sm btn-warning" type="button">🔒 鎖定作答</button>
               <button id="btnResNextRound" class="btn btn-sm btn-success" type="button">⏭️ 開始下一題（清空作答）</button>
             </div>
@@ -602,9 +603,30 @@
               </div>
             </div>
 
+            <!-- 大螢幕題目投影卡（方便紙卡作答學生看題目、圖片與 A/B/C/D 選項） -->
+            <div id="projQuestionCard" style="margin:14px 0;padding:16px;border-radius:14px;background:var(--surface-2);border:1px solid var(--border);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span id="projRoundBadge" class="brand-badge badge-fb">第 1 題</span>
+                  <span style="font-size:0.84rem;font-weight:800;color:var(--muted);">大螢幕題目區（紙卡作答對照）</span>
+                </div>
+                <button id="btnToggleProjCard" class="btn btn-sm" type="button">收合</button>
+              </div>
+              <div id="projQuestionBody">
+                <div id="projQuestionText" style="font-size:1.25rem;font-weight:900;line-height:1.45;margin-bottom:10px;color:var(--text);"></div>
+                <div id="projQuestionImgWrap" class="hidden" style="text-align:center;margin-bottom:12px;">
+                  <img id="projQuestionImg" alt="題目投影圖" style="max-width:100%;max-height:360px;border-radius:10px;border:1px solid var(--border);cursor:zoom-in;background:#fff;" title="點擊全螢幕放大" />
+                </div>
+                <div id="projOptionsGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;"></div>
+              </div>
+            </div>
+
             <!-- 統計區 -->
-            <div class="card-title">
-              <span>📈 即時作答統計（已收到 <span id="respCountText">0</span> 份）</span>
+            <div class="card-title" style="flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span>📈 即時作答統計（已收到 <span id="respCountText">0</span> 份）</span>
+                <span id="accuracyBadge" class="brand-badge badge-fb hidden"></span>
+              </div>
             </div>
 
             <div id="statsHiddenBanner" class="hidden" style="padding:26px;text-align:center;border-radius:12px;background:#f8fafc;border:1px dashed #cbd5e1;color:var(--muted);font-weight:700;">
@@ -1083,6 +1105,8 @@
         seatMode: "required",
         nameMode: "optional",
         showStats: true,
+        correctAnswers: [],
+        showCorrect: false,
         syncImageToStudent: true,
         bgOfflineSec: 60,
         idleOfflineMin: 20,
@@ -1583,6 +1607,27 @@
       }
     }
 
+    function isResponseCorrect(resp, correctAnswers, isMulti) {
+      if (!Array.isArray(correctAnswers) || !correctAnswers.length) return null;
+      const picked = Array.isArray(resp.answer)
+        ? resp.answer.filter(Boolean)
+        : String(resp.answer || "").split("||").filter(Boolean);
+      if (isMulti) {
+        if (picked.length !== correctAnswers.length) return false;
+        const set = new Set(picked);
+        return correctAnswers.every((a) => set.has(a));
+      }
+      return picked.length === 1 && correctAnswers.includes(picked[0]);
+    }
+
+    function calcRoundAccuracy(resps, correctAnswers, isMulti) {
+      if (!Array.isArray(correctAnswers) || !correctAnswers.length) return null;
+      const total = resps.length;
+      if (!total) return { correct: 0, total: 0, pct: 0 };
+      const correct = resps.filter((r) => isResponseCorrect(r, correctAnswers, isMulti) === true).length;
+      return { correct, total, pct: Math.round((correct / total) * 100) };
+    }
+
     function getCurrentRoundResponses() {
       const rid = state.config.roundId;
       return Object.entries(state.responses || {})
@@ -1611,6 +1656,50 @@
       $("respCountText").textContent = resps.length;
       $("tabRespCount").textContent = resps.length;
 
+      // 更新「大螢幕題目投影卡」
+      const labels = ["A", "B", "C", "D", "E", "F"];
+      const correctArr = Array.isArray(state.config.correctAnswers) ? state.config.correctAnswers : [];
+      const showCorrect = Boolean(state.config.showCorrect && correctArr.length > 0 && state.config.type === "choice");
+      $("projRoundBadge").textContent = `第 ${state.config.roundId} 題`;
+      $("projQuestionText").textContent = state.config.question || "（尚未輸入題目文字）";
+      const projImgSrc = state.teacherLocalImage || state.config.imageData || "";
+      if (projImgSrc) {
+        $("projQuestionImg").src = projImgSrc;
+        $("projQuestionImgWrap").classList.remove("hidden");
+      } else {
+        $("projQuestionImgWrap").classList.add("hidden");
+      }
+      if (state.config.type === "choice") {
+        $("projOptionsGrid").classList.remove("hidden");
+        $("projOptionsGrid").innerHTML = state.config.options.map((opt, idx) => {
+          const isRight = showCorrect && correctArr.includes(opt);
+          const style = isRight
+            ? "background:#dcfce7;border:2px solid #16a34a;color:#14532d;"
+            : "background:var(--surface);border:1px solid var(--border);color:var(--text);";
+          return `
+            <div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;font-weight:700;font-size:1rem;${style}">
+              <span style="display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:28px;border-radius:8px;font-weight:900;font-size:0.9rem;background:${isRight ? "#16a34a" : "var(--primary)"};color:#fff;">${labels[idx] || idx + 1}</span>
+              <span style="flex:1;">${esc(opt)}</span>
+              ${isRight ? `<span style="font-size:0.82rem;font-weight:900;color:#15803d;">✅ 正解</span>` : ""}
+            </div>`;
+        }).join("");
+      } else {
+        $("projOptionsGrid").classList.add("hidden");
+      }
+
+      // 更新「公佈／隱藏正解」按鈕與答對率徽章
+      const btnCor = $("btnToggleCorrect");
+      btnCor.classList.toggle("hidden", state.config.type !== "choice");
+      btnCor.textContent = showCorrect ? "🙈 隱藏正解" : "👁️ 公佈正解";
+      const acc = showCorrect ? calcRoundAccuracy(resps, correctArr, state.config.multiSelect) : null;
+      if (acc && state.config.showStats) {
+        $("accuracyBadge").classList.remove("hidden");
+        $("accuracyBadge").textContent = `🎯 答對率：${acc.pct}%（${acc.correct} / ${acc.total} 人）`;
+        $("accuracyBadge").className = "brand-badge " + (acc.pct >= 70 ? "badge-fb" : (acc.pct >= 40 ? "badge-sim" : "badge-err"));
+      } else {
+        $("accuracyBadge").classList.add("hidden");
+      }
+
       if (!state.config.showStats) {
         $("statsHiddenBanner").classList.remove("hidden");
         $("statsContent").classList.add("hidden");
@@ -1635,15 +1724,47 @@
           });
         });
         const denom = resps.length || 1;
-        $("choiceStatsArea").innerHTML = state.config.options.map((opt) => {
+        $("choiceStatsArea").innerHTML = state.config.options.map((opt, idx) => {
           const c = counts.get(opt) || 0;
           const pct = resps.length ? Math.round((c / denom) * 100) : 0;
+          const isSet = correctArr.includes(opt);
+          const isRightShown = showCorrect && isSet;
+          const btnStyle = isSet
+            ? "background:#16a34a;color:#fff;border-color:#16a34a;"
+            : "";
           return `
             <div class="bar-item">
-              <div class="bar-head"><span>${esc(opt)}</span><span>${c} 票 (${pct}%)</span></div>
-              <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+              <div class="bar-head" style="align-items:center;gap:6px;flex-wrap:wrap;">
+                <span style="display:inline-flex;align-items:center;gap:6px;">
+                  <span style="display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;border-radius:6px;font-weight:900;font-size:0.78rem;background:${isRightShown ? "#16a34a" : "var(--primary)"};color:#fff;">${labels[idx] || idx + 1}</span>
+                  <strong>${esc(opt)}</strong>
+                  ${isRightShown ? `<span style="color:#15803d;font-weight:900;font-size:0.8rem;">✅ 正確答案</span>` : ""}
+                </span>
+                <span style="display:inline-flex;align-items:center;gap:8px;">
+                  <span>${c} 票 (${pct}%)</span>
+                  <button class="btn btn-sm btn-mark-correct" data-opt-idx="${idx}" type="button" style="padding:2px 8px;font-size:0.74rem;${btnStyle}">${isSet ? "✅ 已設正解" : "設為正解"}</button>
+                </span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" style="width:${pct}%;${isRightShown ? "background:#16a34a;" : ""}"></div></div>
             </div>`;
         }).join("");
+        $("choiceStatsArea").querySelectorAll(".btn-mark-correct").forEach((btn) => {
+          btn.onclick = () => {
+            const optVal = state.config.options[Number(btn.dataset.optIdx)];
+            if (!optVal) return;
+            const cur = Array.isArray(state.config.correctAnswers) ? [...state.config.correctAnswers] : [];
+            if (state.config.multiSelect) {
+              const i = cur.indexOf(optVal);
+              if (i >= 0) cur.splice(i, 1); else cur.push(optVal);
+              state.config.correctAnswers = cur;
+            } else {
+              state.config.correctAnswers = (cur.length === 1 && cur[0] === optVal) ? [] : [optVal];
+            }
+            state.config.showCorrect = state.config.correctAnswers.length > 0;
+            pushTeacherConfig(false);
+            renderTeacherStats();
+          };
+        });
       } else {
         $("choiceStatsArea").classList.add("hidden");
         $("textStatsArea").classList.remove("hidden");
@@ -1679,12 +1800,15 @@
             const n = (r.studentName || "").trim();
             const isDup = s && seatCounts.get(s) > 1;
             const ansTxt = Array.isArray(r.answer) ? r.answer.join("、") : r.answer;
+            const okMark = showCorrect
+              ? (isResponseCorrect(r, correctArr, state.config.multiSelect) ? " ✅" : " ❌")
+              : "";
             const tm = r.updatedAt ? new Date(r.updatedAt).toLocaleTimeString("zh-TW", { hour12: false }) : "";
             const who = [s ? `座號 <strong>${esc(s)}</strong>` : "", n ? `<strong>${esc(n)}</strong>` : ""].filter(Boolean).join(" ") || "匿名";
             return `
               <div class="resp-row ${isDup ? "dup" : ""}">
                 <span>${who} <small style="color:var(--muted);">(${esc(r.deviceId.slice(-4))})</small>${isDup ? " ⚠️重複" : ""}</span>
-                <span style="font-weight:700;">${esc(ansTxt)}</span>
+                <span style="font-weight:700;">${esc(ansTxt)}${okMark}</span>
                 <span style="color:var(--muted);font-size:0.76rem;">${tm}</span>
               </div>`;
           }).join("")
@@ -1726,6 +1850,7 @@
         type: state.config.type,
         multiSelect: state.config.multiSelect,
         options: [...state.config.options],
+        correctAnswers: Array.isArray(state.config.correctAnswers) ? [...state.config.correctAnswers] : [],
         imageData: state.teacherLocalImage || state.config.imageData || "",
         responses: resps
       };
@@ -1789,6 +1914,7 @@
           savedAt: new Date().toISOString(), question: state.config.question,
           type: state.config.type, multiSelect: state.config.multiSelect,
           options: [...state.config.options],
+          correctAnswers: Array.isArray(state.config.correctAnswers) ? [...state.config.correctAnswers] : [],
           imageData: state.teacherLocalImage || state.config.imageData || "",
           responses: cur
         });
@@ -1799,10 +1925,13 @@
     function exportSummaryCsv() {
       const records = getAllRecordsForExport();
       if (!records.length) return showToast("目前沒有可匯出的紀錄");
-      const rows = [["題次", "題型", "題目", "總作答數", "選項或簡答摘要", "票數", "比例(%)"]];
+      const rows = [["題次", "題型", "題目", "總作答數", "正確答案", "答對人數", "答對率(%)", "選項或簡答摘要", "票數", "比例(%)"]];
       records.forEach((r) => {
         const total = r.responses.length;
+        const cor = Array.isArray(r.correctAnswers) ? r.correctAnswers : [];
+        const corStr = cor.join(" / ") || "-";
         if (r.type === "choice") {
+          const acc = cor.length ? calcRoundAccuracy(r.responses, cor, r.multiSelect) : null;
           const map = new Map(r.options.map((o) => [o, 0]));
           r.responses.forEach((x) => {
             const arr = Array.isArray(x.answer) ? x.answer : String(x.answer).split("||").filter(Boolean);
@@ -1810,11 +1939,15 @@
           });
           r.options.forEach((o) => {
             const c = map.get(o) || 0;
-            rows.push([r.roundId, "選擇題", r.question, total, o, c, total ? ((c / total) * 100).toFixed(1) : "0"]);
+            rows.push([
+              r.roundId, "選擇題", r.question, total,
+              corStr, acc ? acc.correct : "-", acc ? `${acc.pct}` : "-",
+              o, c, total ? ((c / total) * 100).toFixed(1) : "0"
+            ]);
           });
         } else {
           r.responses.forEach((x) => {
-            rows.push([r.roundId, "簡答題", r.question, total, x.answer, 1, "-"]);
+            rows.push([r.roundId, "簡答題", r.question, total, "-", "-", "-", x.answer, 1, "-"]);
           });
         }
       });
@@ -1825,12 +1958,17 @@
     function exportDetailCsv() {
       const records = getAllRecordsForExport();
       if (!records.length) return showToast("目前沒有可匯出的紀錄");
-      const rows = [["題次", "題目", "座號", "姓名", "裝置代號", "作答內容", "送出時間"]];
+      const rows = [["題次", "題目", "座號", "姓名", "裝置代號", "作答內容", "正確答案", "是否答對", "送出時間"]];
       records.forEach((r) => {
+        const cor = Array.isArray(r.correctAnswers) ? r.correctAnswers : [];
+        const corStr = cor.join(" / ") || "-";
         r.responses.forEach((x) => {
           const ans = Array.isArray(x.answer) ? x.answer.join(" / ") : x.answer;
+          const okTxt = (r.type === "choice" && cor.length)
+            ? (isResponseCorrect(x, cor, r.multiSelect) ? "答對" : "答錯")
+            : "未設定";
           const tm = x.updatedAt ? new Date(x.updatedAt).toLocaleString("zh-TW", { hour12: false }) : "";
-          rows.push([r.roundId, r.question, x.seatNo || "匿名", x.studentName || "", x.deviceId, ans, tm]);
+          rows.push([r.roundId, r.question, x.seatNo || "匿名", x.studentName || "", x.deviceId, ans, corStr, okTxt, tm]);
         });
       });
       const csv = "\uFEFF" + rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
@@ -1841,20 +1979,29 @@
       const cls = esc($("clsName").value || "課堂");
       const dt = esc($("clsDate").value || "");
       const note = esc($("clsNote").value || "");
+      const labels = ["A", "B", "C", "D", "E", "F"];
       const blocks = records.map((r) => {
         const imgHtml = r.imageData ? `<img src="${r.imageData}" alt="題目圖" style="max-width:100%;max-height:260px;border-radius:8px;border:1px solid #cbd5e1;" />` : "";
         let statsHtml = "";
+        let metaHtml = `作答 ${r.responses.length} 人`;
         const total = r.responses.length;
+        const cor = Array.isArray(r.correctAnswers) ? r.correctAnswers : [];
         if (r.type === "choice") {
+          if (cor.length) {
+            const acc = calcRoundAccuracy(r.responses, cor, r.multiSelect);
+            metaHtml += `｜正解：${cor.map(esc).join("、")}｜答對率 ${acc.pct}%（${acc.correct}/${acc.total} 人）`;
+          }
           const map = new Map(r.options.map((o) => [o, 0]));
           r.responses.forEach((x) => {
             const arr = Array.isArray(x.answer) ? x.answer : String(x.answer).split("||").filter(Boolean);
             arr.forEach((a) => { if (map.has(a)) map.set(a, map.get(a) + 1); });
           });
-          statsHtml = r.options.map((o) => {
+          statsHtml = r.options.map((o, idx) => {
             const c = map.get(o) || 0;
             const p = total ? Math.round((c / total) * 100) : 0;
-            return `<div style="margin:6px 0;"><strong>${esc(o)}</strong>：${c} 票 (${p}%)<div style="height:12px;background:#e2e8f0;border-radius:6px;"><div style="height:12px;width:${p}%;background:#2563eb;border-radius:6px;"></div></div></div>`;
+            const isRight = cor.includes(o);
+            const barColor = isRight ? "#16a34a" : "#8b5cf6";
+            return `<div style="margin:6px 0;"><strong>${labels[idx] || idx + 1}. ${esc(o)}${isRight ? " ✅ 正解" : ""}</strong>：${c} 票 (${p}%)<div style="height:12px;background:#e2e8f0;border-radius:6px;"><div style="height:12px;width:${p}%;background:${barColor};border-radius:6px;"></div></div></div>`;
           }).join("");
         } else {
           statsHtml = `<div style="display:flex;flex-wrap:wrap;gap:8px;">${r.responses.map((x) => {
@@ -1862,7 +2009,7 @@
             return `<div style="background:#fef9c3;border:1px solid #fde047;padding:6px 10px;border-radius:8px;"><strong>${esc(label)}：</strong>${esc(x.answer)}</div>`;
           }).join("")}</div>`;
         }
-        return `<div class="print-q"><h3>第 ${r.roundId} 題（作答 ${total} 人）</h3><p style="font-weight:700;">${esc(r.question)}</p>${imgHtml}${statsHtml}</div>`;
+        return `<div class="print-q"><h3>第 ${r.roundId} 題（${metaHtml}）</h3><p style="font-weight:700;">${esc(r.question)}</p>${imgHtml}${statsHtml}</div>`;
       }).join("");
       return `<h1>${dt} ${cls} 課堂投票含圖報表</h1><p>備註：${note}</p><hr/>${blocks}`;
     }
@@ -2304,6 +2451,20 @@
       $("btnQuickGoogleLogin").onclick = () => $("btnGoogleLogin").click();
       $("btnQuickGoogleLogout").onclick = () => $("btnGoogleLogout").click();
       $("btnResToggleStats").onclick = () => $("btnToggleStats").click();
+      $("btnToggleCorrect").onclick = () => {
+        if (!Array.isArray(state.config.correctAnswers) || !state.config.correctAnswers.length) {
+          return showToast("請先在下方選項右側點「設為正解」！");
+        }
+        state.config.showCorrect = !state.config.showCorrect;
+        pushTeacherConfig(false);
+        renderTeacherStats();
+      };
+      $("btnToggleProjCard").onclick = () => {
+        const body = $("projQuestionBody");
+        const isHidden = body.classList.toggle("hidden");
+        $("btnToggleProjCard").textContent = isHidden ? "展開" : "收合";
+      };
+      $("projQuestionImg").onclick = () => openLightbox($("projQuestionImg").src);
       $("btnResToggleLock").onclick = () => $("btnToggleLock").click();
       $("btnResNextRound").onclick = () => $("btnNextRound").click();
       $("btnResEndClass").onclick = () => $("btnEndClass").click();
@@ -2328,6 +2489,8 @@
       $("btnNextRound").onclick = async () => {
         archiveCurrentRound();
         state.config.question = $("inpQuestion").value.trim();
+        state.config.correctAnswers = [];
+        state.config.showCorrect = false;
         state.config.roundId += 1;
         state.config.status = "open";
         await clearCloudResponses();
