@@ -103,6 +103,16 @@
       border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 10px;
     }
     .cam-help { font-size: 0.82rem; color: var(--muted); line-height: 1.55; text-align: left; }
+    .snap-slots {
+      position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+      z-index: 15; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      background: rgba(15, 7, 32, 0.86); border: 1px solid var(--border);
+      padding: 5px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 800;
+    }
+    .slot-pill {
+      padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.1); color: var(--muted);
+    }
+    .slot-pill.filled { background: rgba(34,197,94,0.25); color: #86efac; border: 1px solid rgba(34,197,94,0.45); }
   </style>
 </head>
 <body>
@@ -157,10 +167,18 @@
         </div>
       </div>
 
-      <div id="snapControls" class="snap-btn-wrap hidden">
-        <button id="btnTakeSnap" class="big-btn" type="button">📸 拍一張全景統計</button>
-        <button id="btnSendSnap" class="big-btn ok hidden" type="button">✅ 確認送出</button>
-        <button id="btnRetakeSnap" class="big-btn muted hidden" type="button">🔄 重拍</button>
+      <div id="snapSlotsBar" class="snap-slots hidden">
+        <span id="slot1" class="slot-pill">第1張：待拍</span>
+        <span id="slot2" class="slot-pill">第2張：待拍</span>
+        <span id="slot3" class="slot-pill">第3張：待拍</span>
+        <button id="btnClearShots" class="icon-btn hidden" type="button" style="padding:2px 7px;font-size:0.72rem;">🗑️ 清空</button>
+      </div>
+
+      <div id="snapControls" class="snap-btn-wrap hidden" style="flex-wrap:wrap;justify-content:center;width:94%;">
+        <button id="btnTakeSnap" class="big-btn" type="button">📸 拍第 1 張（1/3）</button>
+        <button id="btnNextShot" class="big-btn hidden" type="button">➕ 拍下一張（2/3）</button>
+        <button id="btnSendSnap" class="big-btn ok hidden" type="button">✅ 確認送出（0 筆）</button>
+        <button id="btnRetakeSnap" class="big-btn muted hidden" type="button">🔄 重拍本張</button>
       </div>
     </div>
 
@@ -241,7 +259,9 @@
     let pendingLiveConfirm = new Map(); // seat -> { answer, hits } (require 2 consecutive frames)
     let mode = "snap"; // default to Snapshot Mode ("snap" | "live")
     let paused = false;
-    let pendingSnapDetections = [];
+    const MAX_SNAP_SHOTS = 3;
+    let snapShots = []; // [{ cards }]
+    let camActive = false;
     let videoTrack = null;
     let torchOn = false;
 
@@ -628,15 +648,97 @@
       videoTrack = stream.getVideoTracks()[0];
       const caps = videoTrack?.getCapabilities?.();
       if (caps?.torch) $("btnTorch").classList.remove("hidden");
+      camActive = true;
       $("camOverlay").classList.add("hidden");
-      if (mode === "snap") {
-        $("snapControls").classList.remove("hidden");
-        $("btnTakeSnap").classList.remove("hidden");
-      }
+      if (mode === "snap") renderSnapUI(false);
       if (!camLoopRunning) {
         camLoopRunning = true;
         requestAnimationFrame(scanLoop);
       }
+    }
+
+    function mergeSnapShots() {
+      const seatedMap = new Map(); // seat -> answer (auto-dedupe overlapping students across 3 shots)
+      const anonList = [];
+      let totalRawSeated = 0;
+      snapShots.forEach((shot, sIdx) => {
+        shot.cards.forEach((c, cIdx) => {
+          if (c.seat > 0) {
+            totalRawSeated++;
+            seatedMap.set(c.seat, c.answer);
+          } else {
+            anonList.push({ seat: 0, answer: c.answer, shotIdx: sIdx, cardIdx: cIdx });
+          }
+        });
+      });
+      const merged = [];
+      seatedMap.forEach((answer, seat) => merged.push({ seat, answer }));
+      anonList.forEach((a) => merged.push(a));
+      return {
+        merged,
+        seatedCount: seatedMap.size,
+        anonCount: anonList.length,
+        dupRemoved: totalRawSeated - seatedMap.size
+      };
+    }
+
+    function renderSnapUI(showingPreview) {
+      if (mode !== "snap") {
+        $("snapSlotsBar").classList.add("hidden");
+        $("snapControls").classList.add("hidden");
+        $("snapCanvas").classList.add("hidden");
+        return;
+      }
+      $("snapSlotsBar").classList.remove("hidden");
+      $("snapControls").classList.remove("hidden");
+      for (let i = 0; i < MAX_SNAP_SHOTS; i++) {
+        const el = $(`slot${i + 1}`);
+        if (snapShots[i]) {
+          el.textContent = `第${i + 1}張：${snapShots[i].cards.length}張`;
+          el.classList.add("filled");
+        } else {
+          el.textContent = `第${i + 1}張：待拍`;
+          el.classList.remove("filled");
+        }
+      }
+      $("btnClearShots").classList.toggle("hidden", snapShots.length === 0);
+
+      const { merged, dupRemoved } = mergeSnapShots();
+      if (showingPreview) {
+        $("snapCanvas").classList.remove("hidden");
+        $("btnTakeSnap").classList.add("hidden");
+        $("btnNextShot").classList.toggle("hidden", snapShots.length >= MAX_SNAP_SHOTS);
+        $("btnNextShot").textContent = `➕ 拍第 ${snapShots.length + 1} 張（${snapShots.length + 1}/${MAX_SNAP_SHOTS}）`;
+        $("btnRetakeSnap").classList.remove("hidden");
+        $("btnSendSnap").classList.remove("hidden");
+        $("btnSendSnap").textContent = `✅ 確認送出（${merged.length} 筆${dupRemoved ? `·已去重${dupRemoved}` : ""}）`;
+      } else {
+        $("snapCanvas").classList.add("hidden");
+        $("btnTakeSnap").classList.remove("hidden");
+        $("btnTakeSnap").textContent = snapShots.length >= MAX_SNAP_SHOTS
+          ? `📸 已拍滿 3 張（點此取代第 3 張）`
+          : `📸 拍第 ${snapShots.length + 1} 張（${snapShots.length + 1}/${MAX_SNAP_SHOTS}）`;
+        $("btnNextShot").classList.add("hidden");
+        $("btnRetakeSnap").classList.add("hidden");
+        $("btnSendSnap").classList.toggle("hidden", snapShots.length === 0);
+        if (snapShots.length > 0) {
+          $("btnSendSnap").textContent = `✅ 確認送出（${merged.length} 筆）`;
+        }
+      }
+    }
+
+    function captureIntoSnapShots(imgSource, maxW) {
+      const snapCanvas = $("snapCanvas");
+      const { cards, w, h } = detectCards(imgSource, maxW);
+      snapCanvas.width = w; snapCanvas.height = h;
+      const sctx = snapCanvas.getContext("2d");
+      sctx.drawImage(imgSource, 0, 0, w, h);
+      drawBoxes(sctx, w, h, w, h, cards);
+      if (snapShots.length >= MAX_SNAP_SHOTS) snapShots[MAX_SNAP_SHOTS - 1] = { cards };
+      else snapShots.push({ cards });
+      renderSnapUI(true);
+      const { merged, dupRemoved } = mergeSnapShots();
+      showToast(`第 ${snapShots.length} 張偵測 ${cards.length} 張卡（累計 ${merged.length} 筆${dupRemoved ? `，已自動去重 ${dupRemoved} 筆` : ""}）`);
     }
 
     $("btnStartCam").onclick = () => startCamera(true);
@@ -652,19 +754,7 @@
         mode = "snap";
         $("btnModeSnap").classList.add("active");
         $("btnModeLive").classList.remove("active");
-        $("snapControls").classList.remove("hidden");
-        const snapCanvas = $("snapCanvas");
-        const { cards, w, h } = detectCards(img, 1280);
-        snapCanvas.width = w; snapCanvas.height = h;
-        const sctx = snapCanvas.getContext("2d");
-        sctx.drawImage(img, 0, 0, w, h);
-        drawBoxes(sctx, w, h, w, h, cards);
-        snapCanvas.classList.remove("hidden");
-        pendingSnapDetections = cards;
-        $("btnTakeSnap").classList.add("hidden");
-        $("btnSendSnap").classList.remove("hidden");
-        $("btnRetakeSnap").classList.remove("hidden");
-        showToast(`照片共偵測到 ${cards.length} 張紙卡，確認無誤請按「✅ 確認送出」`);
+        captureIntoSnapShots(img, 1280);
       };
       img.src = url;
       e.target.value = "";
@@ -716,18 +806,13 @@
       mode = "live";
       $("btnModeLive").classList.add("active");
       $("btnModeSnap").classList.remove("active");
-      $("snapControls").classList.add("hidden");
-      $("snapCanvas").classList.add("hidden");
+      renderSnapUI(false);
     };
     $("btnModeSnap").onclick = () => {
       mode = "snap";
       $("btnModeSnap").classList.add("active");
       $("btnModeLive").classList.remove("active");
-      $("snapControls").classList.remove("hidden");
-      $("btnTakeSnap").classList.remove("hidden");
-      $("btnSendSnap").classList.add("hidden");
-      $("btnRetakeSnap").classList.add("hidden");
-      $("snapCanvas").classList.add("hidden");
+      renderSnapUI(false);
       octx.clearRect(0, 0, overlay.width, overlay.height);
     };
     $("btnPause").onclick = () => {
@@ -752,43 +837,49 @@
 
     $("btnTakeSnap").onclick = () => {
       if (video.readyState < 2) return showToast("鏡頭畫面尚未就緒");
-      const snapCanvas = $("snapCanvas");
-      const { cards, w, h } = detectCards(video, 960);
-      snapCanvas.width = w; snapCanvas.height = h;
-      const sctx = snapCanvas.getContext("2d");
-      sctx.drawImage(video, 0, 0, w, h);
-      drawBoxes(sctx, w, h, w, h, cards);
-      snapCanvas.classList.remove("hidden");
-      pendingSnapDetections = cards;
-      $("btnTakeSnap").classList.add("hidden");
-      $("btnSendSnap").classList.remove("hidden");
-      $("btnRetakeSnap").classList.remove("hidden");
-      showToast(`共偵測到 ${cards.length} 張紙卡，請確認後送出`);
+      captureIntoSnapShots(video, 960);
+    };
+
+    $("btnNextShot").onclick = () => {
+      if (camActive) {
+        renderSnapUI(false);
+      } else {
+        $("inpNativePhoto").click();
+      }
     };
 
     $("btnRetakeSnap").onclick = () => {
-      pendingSnapDetections = [];
-      $("snapCanvas").classList.add("hidden");
-      $("btnTakeSnap").classList.remove("hidden");
-      $("btnSendSnap").classList.add("hidden");
-      $("btnRetakeSnap").classList.add("hidden");
+      if (snapShots.length) snapShots.pop();
+      if (camActive) {
+        renderSnapUI(false);
+      } else {
+        $("inpNativePhoto").click();
+      }
+    };
+
+    $("btnClearShots").onclick = () => {
+      snapShots = [];
+      renderSnapUI(false);
+      showToast("已清空快拍暫存");
     };
 
     $("btnSendSnap").onclick = async () => {
-      if (!pendingSnapDetections.length) return showToast("沒有偵測到任何紙卡");
+      const { merged } = mergeSnapShots();
+      if (!merged.length) return showToast("沒有偵測到任何紙卡");
       const ts = Date.now();
       let okCount = 0;
-      for (let i = 0; i < pendingSnapDetections.length; i++) {
-        const c = pendingSnapDetections[i];
-        const devId = c.seat > 0 ? ("card_" + String(c.seat).padStart(2, "0")) : (`anon_${ts}_${i}`);
+      for (let i = 0; i < merged.length; i++) {
+        const c = merged[i];
+        const devId = c.seat > 0 ? ("card_" + String(c.seat).padStart(2, "0")) : (`anon_${ts}_${c.shotIdx}_${c.cardIdx}`);
         const seatNo = c.seat > 0 ? String(c.seat).padStart(2, "0") : "匿名";
         const ok = await writeCardResponse(devId, seatNo, c.answer, c.seat > 0 ? "紙卡" : "快拍紙卡");
         if (ok) okCount++;
       }
       playBeep();
       navigator.vibrate?.(60);
-      showToast(`✅ 已同步送出 ${okCount} 筆紙卡作答！`);
-      $("btnRetakeSnap").click();
+      showToast(`✅ 已組合 ${snapShots.length} 張照片並送出 ${okCount} 筆作答！`);
+      snapShots = [];
+      renderSnapUI(false);
     };
 
     $("btnManualSave").onclick = async () => {
