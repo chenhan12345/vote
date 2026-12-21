@@ -120,8 +120,8 @@
 
     <div class="mode-bar">
       <div class="seg" role="group" aria-label="掃描模式">
-        <button id="btnModeLive" class="active" type="button">即時連掃</button>
-        <button id="btnModeSnap" type="button">定點快拍</button>
+        <button id="btnModeSnap" class="active" type="button">定點快拍</button>
+        <button id="btnModeLive" type="button">即時連掃</button>
       </div>
       <div style="display:flex;gap:5px;">
         <button id="btnPause" class="icon-btn" type="button">⏸ 暫停</button>
@@ -238,7 +238,8 @@
     let fb = null;
     let roomConfig = { roundId: initialQ, status: "open", options: ["A", "B", "C", "D"] };
     let lastUploaded = new Map(); // seat -> answer (debounce live duplicates)
-    let mode = "live"; // "live" | "snap"
+    let pendingLiveConfirm = new Map(); // seat -> { answer, hits } (require 2 consecutive frames)
+    let mode = "snap"; // default to Snapshot Mode ("snap" | "live")
     let paused = false;
     let pendingSnapDetections = [];
     let videoTrack = null;
@@ -468,19 +469,38 @@
           const bw = maxX - minX + 1, bh = maxY - minY + 1;
           if (bw < 28 || bh < 28) continue;
           const ar = bw / bh;
-          if (ar < 0.45 || ar > 2.2) continue;
+          if (ar < 0.55 || ar > 1.85) continue;
           const boxFill = count / (bw * bh);
           if (boxFill < 0.14 || boxFill > 0.72) continue;
 
           const tl = { x: tlX, y: tlY }, tr = { x: trX, y: trY }, br = { x: brX, y: brY }, bl = { x: blX, y: blY };
+          const e0 = Math.hypot(tr.x - tl.x, tr.y - tl.y);
+          const e1 = Math.hypot(br.x - tr.x, br.y - tr.y);
+          const e2 = Math.hypot(bl.x - br.x, bl.y - br.y);
+          const e3 = Math.hypot(tl.x - bl.x, tl.y - bl.y);
+          const minE = Math.min(e0, e1, e2, e3), maxE = Math.max(e0, e1, e2, e3);
+          if (minE < 22 || maxE / minE > 2.2) continue;
+
           // Sample 4 inner corner positioning blocks
           const vals = CORNERS_UV.map((c) => sampleGrayRect(gray, w, h, tl, tr, br, bl, c.u0, c.v0, c.u1, c.v1, 0.2));
           const minC = Math.min(...vals), maxC = Math.max(...vals);
-          if (maxC - minC < 32) continue;
+          if (maxC - minC < 45) continue;
           const threshold = (minC + maxC) * 0.52;
+          const darkLimit = minC + (maxC - minC) * 0.40;
           const brightIdx = vals.indexOf(maxC);
           const brightCount = vals.filter((v) => v > threshold).length;
-          if (brightCount !== 1) continue;
+          const darkCount = vals.filter((v) => v < darkLimit).length;
+          if (brightCount !== 1 || darkCount !== 3) continue;
+
+          // Verify all 4 outer black border midpoints are actually dark
+          const borderMids = [
+            [0.45, 0.02, 0.55, 0.07],
+            [0.45, 0.93, 0.55, 0.98],
+            [0.02, 0.45, 0.07, 0.55],
+            [0.93, 0.45, 0.98, 0.55]
+          ];
+          const allBordersDark = borderMids.every(([u0, v0, u1, v1]) => sampleGrayRect(gray, w, h, tl, tr, br, bl, u0, v0, u1, v1, 0.0) < threshold);
+          if (!allBordersDark) continue;
 
           // Map orientation to answer letter
           const answer = ["B", "A", "D", "C"][brightIdx];
@@ -609,6 +629,10 @@
       const caps = videoTrack?.getCapabilities?.();
       if (caps?.torch) $("btnTorch").classList.remove("hidden");
       $("camOverlay").classList.add("hidden");
+      if (mode === "snap") {
+        $("snapControls").classList.remove("hidden");
+        $("btnTakeSnap").classList.remove("hidden");
+      }
       if (!camLoopRunning) {
         camLoopRunning = true;
         requestAnimationFrame(scanLoop);
@@ -667,7 +691,10 @@
       if (roomConfig.status !== "open") return;
       for (const c of cards) {
         if (c.seat > 0) {
-          if (lastUploaded.get(c.seat) !== c.answer) {
+          const prev = pendingLiveConfirm.get(c.seat);
+          const hits = (prev && prev.answer === c.answer) ? prev.hits + 1 : 1;
+          pendingLiveConfirm.set(c.seat, { answer: c.answer, hits });
+          if (hits >= 2 && lastUploaded.get(c.seat) !== c.answer) {
             lastUploaded.set(c.seat, c.answer);
             const devId = "card_" + String(c.seat).padStart(2, "0");
             writeCardResponse(devId, String(c.seat).padStart(2, "0"), c.answer, "紙卡").then((ok) => {
