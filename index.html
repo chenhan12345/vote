@@ -97,10 +97,17 @@
       padding: 10px 18px;
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.08rem; }
+    .brand { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 800; font-size: 1.05rem; }
+    .brand-title { white-space: nowrap; }
     .brand-badge {
       font-size: 0.75rem; font-weight: 700; padding: 3px 10px; border-radius: 999px;
-      border: 1px solid transparent;
+      border: 1px solid transparent; white-space: nowrap;
+    }
+    @media (max-width: 640px) {
+      .topbar { padding: 10px 12px; gap: 8px; }
+      .brand { width: 100%; font-size: 0.96rem; gap: 6px; }
+      .brand-title { width: 100%; }
+      .topbar-actions { width: 100%; gap: 6px; }
     }
     .badge-sim { background: #fef3c7; color: #92400e; border-color: #fde68a; }
     .badge-fb { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
@@ -375,7 +382,7 @@
   <!-- 頂部導覽列 -->
   <header class="topbar">
     <div class="brand">
-      <span>📊 課堂 QR Code 即時投票與簡答系統</span>
+      <span class="brand-title">📊 課堂 QR Code 即時投票與簡答系統</span>
       <span id="connBadge" class="brand-badge badge-sim">本機模擬模式</span>
       <span id="teacherAuthBadge" class="brand-badge hidden"></span>
       <button id="btnQuickGoogleLogin" class="btn btn-sm btn-primary hidden" type="button">🔐 登入 Google</button>
@@ -519,14 +526,10 @@
             </div>
           </div>
 
-          <!-- 老師操作按鈕列 -->
+          <!-- 老師出題區主按鈕 -->
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
-            <button id="btnPushQuestion" class="btn btn-primary" type="button">🚀 更新／發布題目</button>
-            <button id="btnToggleStats" class="btn" type="button">🙈 隱藏統計結果</button>
-            <button id="btnToggleLock" class="btn btn-warning" type="button">🔒 鎖定作答</button>
-            <span id="editRoomStatusPill" class="brand-badge badge-fb">開放作答中</span>
-            <button id="btnNextRound" class="btn btn-success" type="button">⏭️ 開始下一題（清空作答）</button>
-            <button id="btnClearResponses" class="btn" type="button">🔄 清空作答</button>
+            <button id="btnPushQuestion" class="btn btn-primary" type="button">🚀 發布本題（進入投影）</button>
+            <span style="font-size:0.82rem;color:var(--muted);">出好題目或貼上截圖後點此同步給全班，控場按鈕皆在「📊 投影與即時結果」分頁。</span>
           </div>
 
           <!-- 預先建立與匯入題庫（上限 5 題，支援選擇／簡答／填空並存） -->
@@ -545,7 +548,7 @@
             </div>
           </div>
 
-          <!-- Spark 連線節約設定 & 結束本節課 -->
+          <!-- Spark 連線節約設定 -->
           <div style="margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
             <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:0.8rem;">
               <label>切背景離線：
@@ -565,7 +568,7 @@
                 </select>
               </label>
             </div>
-            <button id="btnEndClass" class="btn btn-sm btn-danger" type="button">🛑 結束本節課（全員斷線釋放名額）</button>
+            <span style="font-size:0.78rem;color:var(--muted);">💡 節省免費版 100 人在線名額</span>
           </div>
         </div>
 
@@ -573,12 +576,13 @@
         <div id="teacherResultPane" class="hidden" style="display:flex;flex-direction:column;gap:16px;">
           <div class="card" style="padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-              <button id="btnResToggleStats" class="btn btn-sm" type="button">🙈 隱藏統計結果</button>
+              <button id="btnToggleStats" class="btn btn-sm" type="button">🙈 隱藏統計結果</button>
+              <button id="btnToggleLock" class="btn btn-sm btn-warning" type="button">🔒 鎖定作答</button>
               <button id="btnToggleCorrect" class="btn btn-sm" type="button">👁️ 公佈正解</button>
-              <button id="btnResToggleLock" class="btn btn-sm btn-warning" type="button">🔒 鎖定作答</button>
-              <button id="btnResNextRound" class="btn btn-sm btn-success" type="button">⏭️ 開始下一題（清空作答）</button>
+              <button id="btnNextRound" class="btn btn-sm btn-success" type="button">⏭️ 準備下一題（清空出題）</button>
+              <button id="btnClearResponses" class="btn btn-sm" type="button">🔄 本題重投</button>
             </div>
-            <button id="btnResEndClass" class="btn btn-sm btn-danger" type="button">🛑 結束本節課</button>
+            <button id="btnEndClass" class="btn btn-sm btn-danger" type="button">🛑 結束本節課</button>
           </div>
           <!-- QR Code 與房號 -->
           <div class="card">
@@ -1648,14 +1652,10 @@
       const statusCls = "brand-badge " + (isEnded ? "badge-err" : (isLocked ? "badge-sim" : "badge-fb"));
       $("roomStatusPill").textContent = statusText;
       $("roomStatusPill").className = statusCls;
-      $("editRoomStatusPill").textContent = statusText;
-      $("editRoomStatusPill").className = statusCls;
       const lockLabel = isLocked ? "🔓 開放作答" : "🔒 鎖定作答";
       const statsLabel = state.config.showStats ? "🙈 隱藏統計結果" : "👁️ 顯示統計結果";
       $("btnToggleLock").textContent = lockLabel;
       $("btnToggleStats").textContent = statsLabel;
-      $("btnResToggleLock").textContent = lockLabel;
-      $("btnResToggleStats").textContent = statsLabel;
 
       const resps = getCurrentRoundResponses();
       $("respCountText").textContent = resps.length;
@@ -2455,24 +2455,12 @@
       $("btnPageResult").onclick = () => switchTeacherPage("result");
       $("btnQuickGoogleLogin").onclick = () => $("btnGoogleLogin").click();
       $("btnQuickGoogleLogout").onclick = () => $("btnGoogleLogout").click();
-      $("btnResToggleStats").onclick = () => $("btnToggleStats").click();
-      $("btnToggleCorrect").onclick = () => {
-        if (!Array.isArray(state.config.correctAnswers) || !state.config.correctAnswers.length) {
-          return showToast("請先在下方選項右側點「設為正解」！");
-        }
-        state.config.showCorrect = !state.config.showCorrect;
-        pushTeacherConfig(false);
-        renderTeacherStats();
-      };
       $("btnToggleProjCard").onclick = () => {
         const body = $("projQuestionBody");
         const isHidden = body.classList.toggle("hidden");
         $("btnToggleProjCard").textContent = isHidden ? "展開" : "收合";
       };
       $("projQuestionImg").onclick = () => openLightbox($("projQuestionImg").src);
-      $("btnResToggleLock").onclick = () => $("btnToggleLock").click();
-      $("btnResNextRound").onclick = () => $("btnNextRound").click();
-      $("btnResEndClass").onclick = () => $("btnEndClass").click();
 
       // 老師出題控制按鈕
       $("btnPushQuestion").onclick = async () => {
@@ -2480,6 +2468,7 @@
         state.config.status = state.config.status === "ended" ? "open" : state.config.status;
         if (await pushTeacherConfig(true)) {
           switchTeacherPage("result");
+          updateNextRoundButton();
           showToast("題目已更新並同步至全班");
         }
       };
@@ -2492,22 +2481,37 @@
         pushTeacherConfig(false); renderTeacherStats();
       };
       $("btnNextRound").onclick = async () => {
+        if (typeof questionBank !== "undefined" && questionBank.length > 0 && currentBankIdx + 1 < questionBank.length) {
+          await publishBankItem(currentBankIdx + 1);
+          return;
+        }
         archiveCurrentRound();
-        state.config.question = $("inpQuestion").value.trim();
+        state.responses = {};
+        state.teacherLocalImage = "";
+        state.config.question = "";
+        state.config.options = ["A", "B", "C", "D"];
         state.config.correctAnswers = [];
         state.config.showCorrect = false;
+        state.config.imageData = "";
         state.config.roundId += 1;
         state.config.status = "open";
+
+        $("inpQuestion").value = "";
+        $("teacherImgPreviewBox").classList.add("hidden");
+        renderOptionsEditor();
         await clearCloudResponses();
         await pushTeacherConfig(false);
         renderTeacherStats();
-        showToast(`已進入第 ${state.config.roundId} 題`);
+        updateNextRoundButton();
+        switchTeacherPage("edit");
+        $("inpQuestion").focus();
+        showToast(`已進入第 ${state.config.roundId} 題，請輸入新題目或貼上截圖後按「發布本題」`);
       };
       $("btnClearResponses").onclick = async () => {
         archiveCurrentRound();
         await clearCloudResponses();
         renderTeacherStats();
-        showToast("已封存並清空作答");
+        showToast("已封存舊作答並清空，可讓全班重新投票");
       };
       $("btnEndClass").onclick = async () => {
         archiveCurrentRound();
@@ -2517,6 +2521,7 @@
         logEvent(`已結束房間 ${state.roomId}，通知所有學生裝置斷線釋放名額`);
 
         // 2. 重置為全新第 1 題（空白題目 + A/B/C/D）與新房號
+        currentBankIdx = -1;
         state.roomId = genRoomCode();
         state.responses = {};
         state.teacherLocalImage = "";
@@ -2541,6 +2546,7 @@
         renderQrAndUrl();
         if (state.useFirebase && state.authorized) subscribeRoom(state.roomId);
         renderTeacherStats();
+        updateNextRoundButton();
         switchTeacherPage("edit");
         showToast("已結束本節課並重置為全新第 1 題（舊紀錄已封存）");
       };
@@ -2769,6 +2775,17 @@
        ========================================================================= */
     const MAX_BANK_SIZE = 5;
     let questionBank = [];
+    let currentBankIdx = -1;
+
+    function updateNextRoundButton() {
+      const btn = $("btnNextRound");
+      if (!btn) return;
+      if (questionBank.length > 0 && currentBankIdx + 1 < questionBank.length) {
+        btn.textContent = `⏭️ 發布題庫下一題（Q${currentBankIdx + 2}）`;
+      } else {
+        btn.textContent = "⏭️ 準備下一題（清空出題）";
+      }
+    }
 
     function loadQuestionBank() {
       try {
@@ -2890,13 +2907,20 @@
     async function publishBankItem(idx) {
       const item = questionBank[idx];
       if (!item) return;
-      archiveCurrentRound();
+      const hasContent = getCurrentRoundResponses().length > 0 || state.config.roundId > 1 || Boolean(state.config.question);
+      if (hasContent) {
+        archiveCurrentRound();
+        state.config.roundId += 1;
+      }
+      currentBankIdx = idx;
       applyBankItemToEditor(item);
-      state.config.roundId += 1;
+      state.config.correctAnswers = [];
+      state.config.showCorrect = false;
       state.config.status = "open";
       await clearCloudResponses();
       const ok = await pushTeacherConfig(true);
       renderTeacherStats();
+      updateNextRoundButton();
       if (ok) {
         $("btnPageResult").click();
         showToast(`已發布題庫第 ${idx + 1} 題（本場第 ${state.config.roundId} 題）`);
@@ -2908,6 +2932,7 @@
       const list = $("questionBankList");
       badge.textContent = `${questionBank.length} / ${MAX_BANK_SIZE}`;
       badge.className = "brand-badge " + (questionBank.length >= MAX_BANK_SIZE ? "badge-sim" : "badge-fb");
+      updateNextRoundButton();
       if (!questionBank.length) {
         list.innerHTML = `<div style="padding:10px;text-align:center;color:var(--muted);font-size:0.84rem;background:var(--surface-2);border:1px dashed var(--border);border-radius:10px;">尚未儲存預先題目。可在上方出題後按「➕ 存目前題目至題庫」，或按「📥 匯入題目」（上限 5 題）。</div>`;
         return;
