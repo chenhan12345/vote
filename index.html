@@ -103,11 +103,22 @@
       .workspace.split-sim { grid-template-columns: 1fr; }
     }
 
-    .teacher-grid {
-      display: grid; grid-template-columns: minmax(320px, 1.05fr) minmax(340px, 1.15fr); gap: 16px;
+    .page-tabs {
+      display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap;
     }
-    @media (max-width: 900px) {
-      .teacher-grid { grid-template-columns: 1fr; }
+    .page-tab {
+      flex: 1; min-width: 210px; padding: 12px 18px; border-radius: 12px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+      font-weight: 800; font-size: 0.98rem; cursor: pointer;
+      box-shadow: var(--shadow); transition: all 0.15s;
+    }
+    .page-tab:hover { border-color: #93c5fd; color: var(--text); }
+    .page-tab.active {
+      background: var(--primary); color: #fff; border-color: var(--primary);
+    }
+
+    .teacher-grid {
+      display: block;
     }
 
     .card {
@@ -318,6 +329,8 @@
       <span>📊 課堂 QR Code 即時投票與簡答系統</span>
       <span id="connBadge" class="brand-badge badge-sim">本機模擬模式</span>
       <span id="teacherAuthBadge" class="brand-badge hidden"></span>
+      <button id="btnQuickGoogleLogin" class="btn btn-sm btn-primary hidden" type="button">🔐 登入 Google</button>
+      <button id="btnQuickGoogleLogout" class="btn btn-sm hidden" type="button">登出</button>
     </div>
     <div class="topbar-actions">
       <button id="btnEventLogToggle" class="btn btn-sm" type="button">🔌 連線紀錄</button>
@@ -359,9 +372,14 @@
         </div>
       </div>
 
+      <div class="page-tabs" role="tablist" aria-label="老師端頁面切換">
+        <button id="btnPageEdit" class="page-tab active" type="button">✏️ 老師出題與互動控制</button>
+        <button id="btnPageResult" class="page-tab" type="button">📊 投影與即時結果（<span id="tabRespCount">0</span>）</button>
+      </div>
+
       <div class="teacher-grid">
         <!-- 左欄：出題控制、圖片擷取與壓縮 -->
-        <div class="card">
+        <div id="teacherEditPane" class="card">
           <div class="card-title">
             <span>✏️ 老師出題與互動控制</span>
             <span id="roundBadge" class="brand-badge badge-fb">第 1 題</span>
@@ -381,7 +399,7 @@
               <select id="selSeatMode" class="select" style="width:auto;padding:5px 10px;font-size:0.84rem;">
                 <option value="off">關閉（完全匿名）</option>
                 <option value="optional">選填座號</option>
-                <option value="required">必填座號</option>
+                <option value="required" selected>必填座號</option>
               </select>
             </div>
           </div>
@@ -471,7 +489,15 @@
         </div>
 
         <!-- 右欄：QR Code 投影、即時統計與歷程匯出 -->
-        <div style="display:flex;flex-direction:column;gap:16px;">
+        <div id="teacherResultPane" class="hidden" style="display:flex;flex-direction:column;gap:16px;">
+          <div class="card" style="padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <button id="btnResToggleStats" class="btn btn-sm" type="button">🙈 隱藏統計結果</button>
+              <button id="btnResToggleLock" class="btn btn-sm btn-warning" type="button">🔒 鎖定作答</button>
+              <button id="btnResNextRound" class="btn btn-sm btn-success" type="button">⏭️ 開始下一題（清空作答）</button>
+            </div>
+            <button id="btnResEndClass" class="btn btn-sm btn-danger" type="button">🛑 結束本節課</button>
+          </div>
           <!-- QR Code 與房號 -->
           <div class="card">
             <div class="qr-box">
@@ -906,7 +932,7 @@
         roundId: 1,
         type: "choice",
         multiSelect: false,
-        seatMode: "off",
+        seatMode: "required",
         showStats: true,
         syncImageToStudent: true,
         bgOfflineSec: 60,
@@ -1027,6 +1053,8 @@
       if (!state.useFirebase) {
         box.innerHTML = "本機模擬模式免登入即可開房測試。";
         badge.classList.add("hidden");
+        $("btnQuickGoogleLogin").classList.add("hidden");
+        $("btnQuickGoogleLogout").classList.add("hidden");
         return;
       }
       badge.classList.remove("hidden");
@@ -1036,18 +1064,24 @@
         badge.className = "brand-badge badge-err";
         $("btnGoogleLogin").classList.remove("hidden");
         $("btnGoogleLogout").classList.add("hidden");
+        $("btnQuickGoogleLogin").classList.remove("hidden");
+        $("btnQuickGoogleLogout").classList.add("hidden");
       } else if (!state.authorized) {
         box.innerHTML = `已登入 <strong>${esc(state.user.email)}</strong>，但<span style="color:var(--danger);font-weight:700;">未獲授權</span>（需符合 ${esc(AUTH_POLICY.allowedDomain)} 或名列 allowlist），無法開房。`;
         badge.textContent = "未授權帳號";
         badge.className = "brand-badge badge-err";
         $("btnGoogleLogin").classList.add("hidden");
         $("btnGoogleLogout").classList.remove("hidden");
+        $("btnQuickGoogleLogin").classList.add("hidden");
+        $("btnQuickGoogleLogout").classList.remove("hidden");
       } else {
         box.innerHTML = `✅ 已驗證老師身分：<strong>${esc(state.user.email)}</strong>（UID: <code>${esc(state.user.uid)}</code>）`;
         badge.textContent = state.user.email;
         badge.className = "brand-badge badge-fb";
         $("btnGoogleLogin").classList.add("hidden");
         $("btnGoogleLogout").classList.remove("hidden");
+        $("btnQuickGoogleLogin").classList.add("hidden");
+        $("btnQuickGoogleLogout").classList.remove("hidden");
       }
     }
 
@@ -1321,11 +1355,16 @@
       const isLocked = state.config.status === "locked";
       $("roomStatusPill").textContent = isEnded ? "已結束課堂" : (isLocked ? "作答已鎖定" : "開放作答中");
       $("roomStatusPill").className = "brand-badge " + (isEnded ? "badge-err" : (isLocked ? "badge-sim" : "badge-fb"));
-      $("btnToggleLock").textContent = isLocked ? "🔓 開放作答" : "🔒 鎖定作答";
-      $("btnToggleStats").textContent = state.config.showStats ? "🙈 隱藏統計結果" : "👁️ 顯示統計結果";
+      const lockLabel = isLocked ? "🔓 開放作答" : "🔒 鎖定作答";
+      const statsLabel = state.config.showStats ? "🙈 隱藏統計結果" : "👁️ 顯示統計結果";
+      $("btnToggleLock").textContent = lockLabel;
+      $("btnToggleStats").textContent = statsLabel;
+      $("btnResToggleLock").textContent = lockLabel;
+      $("btnResToggleStats").textContent = statsLabel;
 
       const resps = getCurrentRoundResponses();
       $("respCountText").textContent = resps.length;
+      $("tabRespCount").textContent = resps.length;
 
       if (!state.config.showStats) {
         $("statsHiddenBanner").classList.remove("hidden");
@@ -1994,11 +2033,31 @@
       window.addEventListener("mouseup", () => { lbDrag = false; });
       document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("imgLightbox").classList.add("hidden"); });
 
+      // 老師端雙分頁切換與頂部快速登入
+      function switchTeacherPage(page) {
+        const isEdit = page === "edit";
+        $("teacherEditPane").classList.toggle("hidden", !isEdit);
+        $("teacherResultPane").classList.toggle("hidden", isEdit);
+        $("btnPageEdit").classList.toggle("active", isEdit);
+        $("btnPageResult").classList.toggle("active", !isEdit);
+      }
+      $("btnPageEdit").onclick = () => switchTeacherPage("edit");
+      $("btnPageResult").onclick = () => switchTeacherPage("result");
+      $("btnQuickGoogleLogin").onclick = () => $("btnGoogleLogin").click();
+      $("btnQuickGoogleLogout").onclick = () => $("btnGoogleLogout").click();
+      $("btnResToggleStats").onclick = () => $("btnToggleStats").click();
+      $("btnResToggleLock").onclick = () => $("btnToggleLock").click();
+      $("btnResNextRound").onclick = () => $("btnNextRound").click();
+      $("btnResEndClass").onclick = () => $("btnEndClass").click();
+
       // 老師出題控制按鈕
       $("btnPushQuestion").onclick = async () => {
         state.config.question = $("inpQuestion").value.trim();
         state.config.status = state.config.status === "ended" ? "open" : state.config.status;
-        if (await pushTeacherConfig(true)) showToast("題目已更新並同步至全班");
+        if (await pushTeacherConfig(true)) {
+          switchTeacherPage("result");
+          showToast("題目已更新並同步至全班");
+        }
       };
       $("btnToggleStats").onclick = () => {
         state.config.showStats = !state.config.showStats;
