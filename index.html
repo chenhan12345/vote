@@ -1861,7 +1861,7 @@
 
     function archiveCurrentRound() {
       const resps = getCurrentRoundResponses();
-      if (!resps.length && !state.config.question && !state.teacherLocalImage) return;
+      if (!resps.length) return;
       const dedupeKey = `${state.roomId}_${state.config.roundId}_${resps.length}_${state.config.question}`;
       if (state.archivedKeys.has(dedupeKey)) return;
       state.archivedKeys.add(dedupeKey);
