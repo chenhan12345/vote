@@ -331,6 +331,7 @@
       <span id="teacherAuthBadge" class="brand-badge hidden"></span>
       <button id="btnQuickGoogleLogin" class="btn btn-sm btn-primary hidden" type="button">🔐 登入 Google</button>
       <button id="btnQuickGoogleLogout" class="btn btn-sm hidden" type="button">登出</button>
+      <span id="quotaBadge" class="brand-badge badge-fb hidden" title="Firebase Spark 免費版同時在線上限 100 人"></span>
     </div>
     <div class="topbar-actions">
       <button id="btnEventLogToggle" class="btn btn-sm" type="button">🔌 連線紀錄</button>
@@ -402,6 +403,14 @@
                 <option value="required" selected>必填座號</option>
               </select>
             </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span style="font-size:0.82rem;font-weight:700;color:var(--muted);">姓名：</span>
+              <select id="selNameMode" class="select" style="width:auto;padding:5px 10px;font-size:0.84rem;">
+                <option value="off">關閉</option>
+                <option value="optional" selected>選填姓名</option>
+                <option value="required">必填姓名</option>
+              </select>
+            </div>
           </div>
 
           <!-- 題幹 -->
@@ -435,8 +444,6 @@
               <button id="btnPasteClipboard" class="btn btn-sm" type="button">📋 貼上剪貼簿圖片</button>
               <button id="btnLinkWindow" class="btn btn-sm btn-soft" type="button">📡 連結題目視窗</button>
               <button id="btnCaptureCrop" class="btn btn-sm btn-primary hidden" type="button">📸 擷取並框選題目</button>
-              <button id="btnMockCropTest" class="btn btn-sm" type="button">🖥️ 模擬框選測試</button>
-              <button id="btnGenSampleImg" class="btn btn-sm" type="button">📈 範例理化圖</button>
             </div>
 
             <div id="imageDropzone" class="dropzone">
@@ -604,10 +611,14 @@
 
           <!-- 作答主體 -->
           <div id="stuActiveBox">
-            <!-- 座號輸入 -->
-            <div id="stuSeatWrap" class="hidden" style="margin-bottom:12px;padding:10px;border-radius:10px;background:#f8fafc;border:1px solid var(--border);">
+            <!-- 座號與姓名輸入 -->
+            <div id="stuSeatWrap" class="hidden" style="margin-bottom:10px;padding:10px;border-radius:10px;background:#f8fafc;border:1px solid var(--border);">
               <label class="field-label" for="stuSeatInput">請輸入座號 <span id="stuSeatReqBadge" style="color:var(--danger);"></span></label>
               <input id="stuSeatInput" class="input" type="text" maxlength="20" placeholder="例如：08" />
+            </div>
+            <div id="stuNameWrap" class="hidden" style="margin-bottom:12px;padding:10px;border-radius:10px;background:#f8fafc;border:1px solid var(--border);">
+              <label class="field-label" for="stuNameInput">請輸入姓名 <span id="stuNameReqBadge" style="color:var(--danger);"></span></label>
+              <input id="stuNameInput" class="input" type="text" maxlength="20" placeholder="例如：王小明" />
             </div>
 
             <!-- 題目圖片 -->
@@ -749,8 +760,8 @@
   <!-- A4 列印容器 -->
   <div id="printReportContainer"></div>
 
-  <!-- 隱藏的擷取用 video -->
-  <video id="captureVideo" class="hidden" autoplay playsinline muted></video>
+  <!-- 隱藏的擷取用 video（不可用 display:none，否則部分瀏覽器畫面會黑屏） -->
+  <video id="captureVideo" style="position:fixed;left:-9999px;top:-9999px;width:2px;height:2px;opacity:0.01;pointer-events:none;" autoplay playsinline muted></video>
 
   <script type="module">
     /* =========================================================================
@@ -777,7 +788,8 @@
       CLASS_INFO: "cv_class_info_v1",
       HISTORY: "cv_session_history_v1",
       DEVICE_ID: "cv_student_device_id_v1",
-      SEAT_NO: "cv_student_seat_no_v1"
+      SEAT_NO: "cv_student_seat_no_v1",
+      STUDENT_NAME: "cv_student_name_v1"
     };
 
     /* =========================================================================
@@ -933,6 +945,7 @@
         type: "choice",
         multiSelect: false,
         seatMode: "required",
+        nameMode: "optional",
         showStats: true,
         syncImageToStudent: true,
         bgOfflineSec: 60,
@@ -975,6 +988,44 @@
     let fb = null; // { app, auth, db, ...sdk }
     let fbConfigUnsub = null;
     let fbRespUnsub = null;
+    let fbQuotaUnsub = null;
+    let presenceStarted = false;
+
+    function startPresenceTracking() {
+      if (!state.useFirebase || !fb || presenceStarted) return;
+      presenceStarted = true;
+      const presenceId = (isStudentOnly ? "stu_" : "tch_") + state.student.deviceId + "_" + Math.random().toString(36).slice(2, 6);
+      const presRef = fb.ref(fb.db, `presence/${presenceId}`);
+      const connRef = fb.ref(fb.db, ".info/connected");
+      fb.onValue(connRef, (snap) => {
+        if (snap.val() === true) {
+          fb.onDisconnect(presRef).remove().catch(() => {});
+          fb.set(presRef, {
+            role: isStudentOnly ? "student" : "teacher",
+            ts: Date.now()
+          }).catch(() => {});
+        }
+      });
+    }
+
+    function subscribeQuotaMonitor() {
+      const badge = $("quotaBadge");
+      if (!state.useFirebase || !fb || !state.user || !state.authorized) {
+        if (fbQuotaUnsub) { fbQuotaUnsub(); fbQuotaUnsub = null; }
+        badge.classList.add("hidden");
+        return;
+      }
+      if (fbQuotaUnsub) return;
+      fbQuotaUnsub = fb.onValue(fb.ref(fb.db, "presence"), (snap) => {
+        const onlineCount = snap.exists() ? Object.keys(snap.val()).length : 0;
+        const remaining = Math.max(0, 100 - onlineCount);
+        badge.classList.remove("hidden");
+        badge.textContent = `🟢 剩餘授權：${remaining} / 100（在線 ${onlineCount} 人）`;
+        badge.className = "brand-badge " + (onlineCount >= 90 ? "badge-err" : (onlineCount >= 75 ? "badge-sim" : "badge-fb"));
+      }, () => {
+        badge.classList.add("hidden");
+      });
+    }
 
     async function initBackend() {
       if (!state.useFirebase) {
@@ -1000,6 +1051,7 @@
         $("connBadge").className = "brand-badge badge-fb";
         $("connStatusDetail").textContent = `已連線至 Firebase Realtime Database：${activeCfgInfo.cfg.databaseURL}`;
         logEvent(`Firebase 初始化成功 (${activeCfgInfo.cfg.projectId})`);
+        startPresenceTracking();
 
         if (!isStudentOnly) {
           fb.onAuthStateChanged(auth, async (user) => {
@@ -1066,6 +1118,7 @@
         $("btnGoogleLogout").classList.add("hidden");
         $("btnQuickGoogleLogin").classList.remove("hidden");
         $("btnQuickGoogleLogout").classList.add("hidden");
+        subscribeQuotaMonitor();
       } else if (!state.authorized) {
         box.innerHTML = `已登入 <strong>${esc(state.user.email)}</strong>，但<span style="color:var(--danger);font-weight:700;">未獲授權</span>（需符合 ${esc(AUTH_POLICY.allowedDomain)} 或名列 allowlist），無法開房。`;
         badge.textContent = "未授權帳號";
@@ -1074,6 +1127,7 @@
         $("btnGoogleLogout").classList.remove("hidden");
         $("btnQuickGoogleLogin").classList.add("hidden");
         $("btnQuickGoogleLogout").classList.remove("hidden");
+        subscribeQuotaMonitor();
       } else {
         box.innerHTML = `✅ 已驗證老師身分：<strong>${esc(state.user.email)}</strong>（UID: <code>${esc(state.user.uid)}</code>）`;
         badge.textContent = state.user.email;
@@ -1082,6 +1136,7 @@
         $("btnGoogleLogout").classList.remove("hidden");
         $("btnQuickGoogleLogin").classList.add("hidden");
         $("btnQuickGoogleLogout").classList.remove("hidden");
+        subscribeQuotaMonitor();
       }
     }
 
@@ -1403,11 +1458,14 @@
         $("choiceStatsArea").classList.add("hidden");
         $("textStatsArea").classList.remove("hidden");
         $("textStatsArea").innerHTML = resps.length
-          ? resps.map((r) => `
+          ? resps.map((r) => {
+              const idLabel = [r.seatNo ? `座號 ${esc(r.seatNo)}` : "", r.studentName ? esc(r.studentName) : ""].filter(Boolean).join(" ") || "匿名";
+              return `
               <div class="sticky-note">
-                <div class="meta">${r.seatNo ? `座號 ${esc(r.seatNo)}` : "匿名"} · ${esc(r.deviceId.slice(-4))}</div>
+                <div class="meta">${idLabel} · ${esc(r.deviceId.slice(-4))}</div>
                 <div>${esc(r.answer)}</div>
-              </div>`).join("")
+              </div>`;
+            }).join("")
           : `<div style="color:var(--muted);font-size:0.88rem;">尚無簡答內容</div>`;
       }
 
@@ -1428,12 +1486,14 @@
       $("respDetailList").innerHTML = resps.length
         ? resps.map((r) => {
             const s = (r.seatNo || "").trim();
+            const n = (r.studentName || "").trim();
             const isDup = s && seatCounts.get(s) > 1;
             const ansTxt = Array.isArray(r.answer) ? r.answer.join("、") : r.answer;
             const tm = r.updatedAt ? new Date(r.updatedAt).toLocaleTimeString("zh-TW", { hour12: false }) : "";
+            const who = [s ? `座號 <strong>${esc(s)}</strong>` : "", n ? `<strong>${esc(n)}</strong>` : ""].filter(Boolean).join(" ") || "匿名";
             return `
               <div class="resp-row ${isDup ? "dup" : ""}">
-                <span>${s ? `座號 <strong>${esc(s)}</strong>` : "匿名"} <small style="color:var(--muted);">(${esc(r.deviceId.slice(-4))})</small>${isDup ? " ⚠️重複" : ""}</span>
+                <span>${who} <small style="color:var(--muted);">(${esc(r.deviceId.slice(-4))})</small>${isDup ? " ⚠️重複" : ""}</span>
                 <span style="font-weight:700;">${esc(ansTxt)}</span>
                 <span style="color:var(--muted);font-size:0.76rem;">${tm}</span>
               </div>`;
@@ -1575,12 +1635,12 @@
     function exportDetailCsv() {
       const records = getAllRecordsForExport();
       if (!records.length) return showToast("目前沒有可匯出的紀錄");
-      const rows = [["題次", "題目", "座號", "裝置代號", "作答內容", "送出時間"]];
+      const rows = [["題次", "題目", "座號", "姓名", "裝置代號", "作答內容", "送出時間"]];
       records.forEach((r) => {
         r.responses.forEach((x) => {
           const ans = Array.isArray(x.answer) ? x.answer.join(" / ") : x.answer;
           const tm = x.updatedAt ? new Date(x.updatedAt).toLocaleString("zh-TW", { hour12: false }) : "";
-          rows.push([r.roundId, r.question, x.seatNo || "匿名", x.deviceId, ans, tm]);
+          rows.push([r.roundId, r.question, x.seatNo || "匿名", x.studentName || "", x.deviceId, ans, tm]);
         });
       });
       const csv = "\uFEFF" + rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
@@ -1607,7 +1667,10 @@
             return `<div style="margin:6px 0;"><strong>${esc(o)}</strong>：${c} 票 (${p}%)<div style="height:12px;background:#e2e8f0;border-radius:6px;"><div style="height:12px;width:${p}%;background:#2563eb;border-radius:6px;"></div></div></div>`;
           }).join("");
         } else {
-          statsHtml = `<div style="display:flex;flex-wrap:wrap;gap:8px;">${r.responses.map((x) => `<div style="background:#fef9c3;border:1px solid #fde047;padding:6px 10px;border-radius:8px;"><strong>${esc(x.seatNo || "匿名")}：</strong>${esc(x.answer)}</div>`).join("")}</div>`;
+          statsHtml = `<div style="display:flex;flex-wrap:wrap;gap:8px;">${r.responses.map((x) => {
+            const label = [x.seatNo || "", x.studentName || ""].filter(Boolean).join(" ") || "匿名";
+            return `<div style="background:#fef9c3;border:1px solid #fde047;padding:6px 10px;border-radius:8px;"><strong>${esc(label)}：</strong>${esc(x.answer)}</div>`;
+          }).join("")}</div>`;
         }
         return `<div class="print-q"><h3>第 ${r.roundId} 題（作答 ${total} 人）</h3><p style="font-weight:700;">${esc(r.question)}</p>${imgHtml}${statsHtml}</div>`;
       }).join("");
@@ -1719,6 +1782,18 @@
         $("stuSeatReqBadge").textContent = state.config.seatMode === "required" ? "（必填）" : "（選填）";
         if (!$("stuSeatInput").value) {
           $("stuSeatInput").value = localStorage.getItem(LS_KEYS.SEAT_NO) || "";
+        }
+      }
+
+      // 姓名模式（預設選填）
+      const nameMode = state.config.nameMode || "optional";
+      if (nameMode === "off") {
+        $("stuNameWrap").classList.add("hidden");
+      } else {
+        $("stuNameWrap").classList.remove("hidden");
+        $("stuNameReqBadge").textContent = nameMode === "required" ? "（必填）" : "（選填）";
+        if (!$("stuNameInput").value) {
+          $("stuNameInput").value = localStorage.getItem(LS_KEYS.STUDENT_NAME) || "";
         }
       }
 
@@ -1848,6 +1923,7 @@
       };
       $("chkMultiSelect").onchange = () => { state.config.multiSelect = $("chkMultiSelect").checked; };
       $("selSeatMode").onchange = () => { state.config.seatMode = $("selSeatMode").value; pushTeacherConfig(false); };
+      $("selNameMode").onchange = () => { state.config.nameMode = $("selNameMode").value; pushTeacherConfig(false); };
       $("selBgOffline").onchange = () => { state.config.bgOfflineSec = Number($("selBgOffline").value); pushTeacherConfig(false); };
       $("selIdleOffline").onchange = () => { state.config.idleOfflineMin = Number($("selIdleOffline").value); pushTeacherConfig(false); };
 
@@ -1932,7 +2008,9 @@
         }
         try {
           captureStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-          $("captureVideo").srcObject = captureStream;
+          const v = $("captureVideo");
+          v.srcObject = captureStream;
+          await v.play().catch(() => {});
           $("btnCaptureCrop").classList.remove("hidden");
           $("btnLinkWindow").textContent = "🟢 已連結題目視窗";
           captureStream.getVideoTracks()[0].onended = () => {
@@ -1944,44 +2022,25 @@
         }
       };
 
-      $("btnCaptureCrop").onclick = () => {
+      $("btnCaptureCrop").onclick = async () => {
+        if (!captureStream) return showToast("尚未連結題目視窗");
+        const track = captureStream.getVideoTracks()[0];
+        if (!track || track.readyState !== "live") return showToast("視窗串流已結束，請重新連結");
+        if (typeof window.ImageCapture === "function") {
+          try {
+            const ic = new window.ImageCapture(track);
+            const bmp = await ic.grabFrame();
+            if (bmp && bmp.width > 0 && bmp.height > 0) {
+              openCropperFromDrawable(bmp, bmp.width, bmp.height);
+              return;
+            }
+          } catch {}
+        }
         const v = $("captureVideo");
-        if (!v.videoWidth) return showToast("串流畫面尚未就緒");
+        await v.play().catch(() => {});
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        if (!v.videoWidth) return showToast("串流畫面尚未就緒，請稍候再試一次");
         openCropperFromDrawable(v, v.videoWidth, v.videoHeight);
-      };
-
-      // 模擬投影畫面框選測試
-      $("btnMockCropTest").onclick = () => {
-        const c = document.createElement("canvas");
-        c.width = 960; c.height = 540;
-        const ctx = c.getContext("2d");
-        ctx.fillStyle = "#f8fafc"; ctx.fillRect(0, 0, 960, 540);
-        ctx.fillStyle = "#1e293b"; ctx.fillRect(0, 0, 960, 54);
-        ctx.fillStyle = "#fff"; ctx.font = "bold 22px sans-serif"; ctx.fillText("國二理化電子書 — 第 3 章 熱量與比熱", 24, 35);
-        ctx.fillStyle = "#e0f2fe"; ctx.fillRect(40, 84, 420, 410);
-        ctx.fillStyle = "#0f172a"; ctx.font = "bold 24px sans-serif"; ctx.fillText("例題 2：若將 100g 20°C 的水", 60, 140);
-        ctx.fillText("加熱至 80°C，需吸收多少熱量？", 60, 180);
-        ctx.strokeStyle = "#2563eb"; ctx.lineWidth = 3; ctx.strokeRect(500, 90, 410, 390);
-        ctx.fillText("解答區：(請框選左側題目區測試)", 520, 260);
-        openCropperFromDrawable(c, c.width, c.height);
-      };
-
-      // 範例理化圖產生器（加熱曲線）
-      $("btnGenSampleImg").onclick = async () => {
-        const c = document.createElement("canvas");
-        c.width = 800; c.height = 460;
-        const ctx = c.getContext("2d");
-        ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, 800, 460);
-        ctx.strokeStyle = "#334155"; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(90, 40); ctx.lineTo(90, 390); ctx.lineTo(740, 390); ctx.stroke();
-        ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 5;
-        ctx.beginPath(); ctx.moveTo(90, 360); ctx.lineTo(250, 260); ctx.lineTo(440, 260); ctx.lineTo(640, 100); ctx.stroke();
-        ctx.fillStyle = "#0f172a"; ctx.font = "bold 24px sans-serif";
-        ctx.fillText("溫度 (°C)", 20, 40); ctx.fillText("加熱時間 (分)", 580, 430);
-        ctx.fillStyle = "#2563eb"; ctx.fillText("0°C 冰水共存（固液共存）", 250, 240);
-        const res = await compressImageSource(c, 800 * 460 * 4);
-        applyCompressedTeacherImage(res);
-        showToast(`已生成範例理化加熱曲線圖 (${res.compKb} KB)`);
       };
 
       // 裁切器事件
@@ -2118,6 +2177,12 @@
         }
         if (seatNo) localStorage.setItem(LS_KEYS.SEAT_NO, seatNo);
 
+        const studentName = $("stuNameInput").value.trim();
+        if ((state.config.nameMode || "optional") === "required" && !studentName) {
+          return showToast("請先輸入姓名再送出！");
+        }
+        if (studentName) localStorage.setItem(LS_KEYS.STUDENT_NAME, studentName);
+
         let answer = "";
         if (state.config.type === "choice") {
           if (!state.student.selected.length) return showToast("請先選擇一個選項！");
@@ -2130,6 +2195,7 @@
         await submitStudentAnswer({
           roundId: state.config.roundId,
           seatNo,
+          studentName,
           answer,
           updatedAt: Date.now()
         });
@@ -2145,6 +2211,7 @@
         state.student.deviceId = nextId;
         state.student.selected = [];
         $("stuSeatInput").value = "";
+        $("stuNameInput").value = "";
         $("stuTextInput").value = "";
         $("stuSubmittedMsg").classList.add("hidden");
         renderStudentView();
