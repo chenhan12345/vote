@@ -400,6 +400,7 @@
       <a href="guide.html" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">📖 使用說明</a>
       <button id="btnEventLogToggle" class="btn btn-sm" type="button">🔌 連線紀錄</button>
       <button id="btnSettings" class="btn btn-sm btn-soft" type="button">⚙️ Firebase 與帳號設定</button>
+      <button id="btnEndClass" class="btn btn-sm btn-danger hidden" type="button">🛑 結束本節課</button>
     </div>
   </header>
 
@@ -574,15 +575,12 @@
 
         <!-- 右欄：QR Code 投影、即時統計與歷程匯出 -->
         <div id="teacherResultPane" class="hidden" style="display:flex;flex-direction:column;gap:16px;">
-          <div class="card" style="padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
-            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-              <button id="btnToggleStats" class="btn btn-sm" type="button">🙈 隱藏統計結果</button>
-              <button id="btnToggleLock" class="btn btn-sm btn-warning" type="button">🔒 鎖定作答</button>
-              <button id="btnToggleCorrect" class="btn btn-sm" type="button">👁️ 公佈正解</button>
-              <button id="btnNextRound" class="btn btn-sm btn-success" type="button">⏭️ 準備下一題（清空出題）</button>
-              <button id="btnClearResponses" class="btn btn-sm" type="button">🔄 本題重投</button>
-            </div>
-            <button id="btnEndClass" class="btn btn-sm btn-danger" type="button">🛑 結束本節課</button>
+          <div class="card" style="padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <button id="btnToggleStats" class="btn btn-sm" type="button">🙈 隱藏統計結果</button>
+            <button id="btnToggleLock" class="btn btn-sm btn-warning" type="button">🔒 鎖定作答</button>
+            <button id="btnToggleCorrect" class="btn btn-sm" type="button">👁️ 公佈正解</button>
+            <button id="btnNextRound" class="btn btn-sm btn-success" type="button">⏭️ 準備下一題（清空出題）</button>
+            <button id="btnClearResponses" class="btn btn-sm" type="button">🔄 本題重投</button>
           </div>
           <!-- QR Code 與房號 -->
           <div class="card">
@@ -1391,16 +1389,27 @@
         }
         state.config.ownerUid = state.user.uid;
         state.config.ownerEmail = state.user.email || "";
-        await fb.set(fb.ref(fb.db, `rooms/${state.roomId}/config`), state.config);
+        try {
+          await fb.set(fb.ref(fb.db, `rooms/${state.roomId}/config`), state.config);
+        } catch (err) {
+          logEvent(`寫入題目 config 失敗：${err.message}`);
+          showToast(`發布失敗：${err.message}`);
+          return false;
+        }
         if (logUsage) {
-          const logRef = fb.push(fb.ref(fb.db, "usage_logs"));
-          await fb.set(logRef, {
-            roomId: state.roomId,
-            ownerUid: state.user.uid,
-            ownerEmail: state.user.email || "",
-            className: $("clsName").value.trim() || "未填寫班級",
-            createdAt: Date.now()
-          });
+          try {
+            const logRef = fb.push(fb.ref(fb.db, "usage_logs"));
+            await fb.set(logRef, {
+              roomId: state.roomId,
+              ownerUid: state.user.uid,
+              ownerEmail: state.user.email || "",
+              className: $("clsName").value.trim() || "未填寫班級",
+              createdAt: Date.now()
+            });
+          } catch (err) {
+            // 紀錄失敗不阻斷老師發布題目
+            logEvent(`usage_logs 寫入略過：${err.message}`);
+          }
         }
       } else {
         notifySim();
@@ -1410,9 +1419,20 @@
     }
 
     async function clearCloudResponses() {
+      const keysToClear = Object.keys(state.responses || {});
       state.responses = {};
       if (state.useFirebase && state.authorized) {
-        await fb.remove(fb.ref(fb.db, `rooms/${state.roomId}/responses`));
+        try {
+          await fb.remove(fb.ref(fb.db, `rooms/${state.roomId}/responses`));
+        } catch (err) {
+          // 安全規則未開放刪除父節點 responses 時，改逐筆刪除已知作答，不中斷換題流程
+          logEvent(`清除雲端 responses 父節點受限（${err.message}），將改以新題次 roundId 區隔舊作答`);
+          if (keysToClear.length && state.config.status === "open") {
+            for (const k of keysToClear) {
+              try { await fb.remove(fb.ref(fb.db, `rooms/${state.roomId}/responses/${k}`)); } catch (_) {}
+            }
+          }
+        }
       } else {
         notifySim();
         if (bc) bc.postMessage({ roomId: state.roomId, config: state.config, responses: state.responses });
@@ -2722,6 +2742,7 @@
       } else {
         // 老師端（模擬模式則並排手機預覽框）
         $("teacherRoot").classList.remove("hidden");
+        $("btnEndClass").classList.remove("hidden");
         if (!state.useFirebase) {
           $("appWorkspace").classList.add("split-sim");
           $("studentContainer").classList.remove("hidden");
@@ -2907,24 +2928,29 @@
     async function publishBankItem(idx) {
       const item = questionBank[idx];
       if (!item) return;
+      const prevRoundId = state.config.roundId;
       const hasContent = getCurrentRoundResponses().length > 0 || state.config.roundId > 1 || Boolean(state.config.question);
       if (hasContent) {
         archiveCurrentRound();
         state.config.roundId += 1;
       }
-      currentBankIdx = idx;
       applyBankItemToEditor(item);
       state.config.correctAnswers = [];
       state.config.showCorrect = false;
       state.config.status = "open";
-      await clearCloudResponses();
       const ok = await pushTeacherConfig(true);
+      if (!ok) {
+        state.config.roundId = prevRoundId;
+        renderTeacherStats();
+        updateNextRoundButton();
+        return;
+      }
+      currentBankIdx = idx;
+      await clearCloudResponses();
       renderTeacherStats();
       updateNextRoundButton();
-      if (ok) {
-        $("btnPageResult").click();
-        showToast(`已發布題庫第 ${idx + 1} 題（本場第 ${state.config.roundId} 題）`);
-      }
+      $("btnPageResult").click();
+      showToast(`已發布題庫第 ${idx + 1} 題（本場第 ${state.config.roundId} 題）`);
     }
 
     function renderQuestionBank() {
