@@ -472,7 +472,7 @@
 
           <!-- 題幹 -->
           <label class="field-label" for="inpQuestion">題目文字</label>
-          <textarea id="inpQuestion" class="textarea" placeholder="輸入題目，例如：冰塊融化時，溫度會如何變化？"></textarea>
+          <textarea id="inpQuestion" class="textarea" placeholder="請輸入題目文字，或於下方貼上／擷取題目截圖…"></textarea>
 
           <!-- 選擇題選項編輯 -->
           <div id="choiceEditor" style="margin-top:12px;">
@@ -1110,8 +1110,8 @@
         syncImageToStudent: true,
         bgOfflineSec: 60,
         idleOfflineMin: 20,
-        question: "冰塊融化時，溫度會如何變化？",
-        options: ["上升", "下降", "維持不變", "先升後降"],
+        question: "",
+        options: ["A", "B", "C", "D"],
         imageData: "",
         updatedAt: Date.now()
       },
@@ -1179,6 +1179,7 @@
       if (fbRespUnsub) { fbRespUnsub(); fbRespUnsub = null; }
       if (fbQuotaUnsub) { fbQuotaUnsub(); fbQuotaUnsub = null; }
       if (myPresRef) await fb.remove(myPresRef).catch(() => {});
+      if (state.user) return; // Prevent stale logout task from overwriting a newly signed-in badge
       fb.goOffline(fb.db);
       $("quotaBadge").classList.add("hidden");
       $("connBadge").textContent = "已離線（未登入釋放名額）";
@@ -1195,6 +1196,10 @@
       fb.onValue(connRef, (snap) => {
         if (snap.val() === true) {
           if (!isStudentOnly && !state.user) return;
+          if (!isStudentOnly && state.user && state.authorized) {
+            $("connBadge").textContent = activeCfgInfo.source === "override" ? "Firebase 已連線（覆蓋設定）" : "Firebase 已連線（內建設定）";
+            $("connBadge").className = "brand-badge badge-fb";
+          }
           fb.onDisconnect(myPresRef).remove().catch(() => {});
           fb.set(myPresRef, {
             role: isStudentOnly ? "student" : "teacher",
@@ -2506,11 +2511,38 @@
       };
       $("btnEndClass").onclick = async () => {
         archiveCurrentRound();
+        // 1. 通知舊房間所有學生斷線釋放名額
         state.config.status = "ended";
         await pushTeacherConfig(false);
+        logEvent(`已結束房間 ${state.roomId}，通知所有學生裝置斷線釋放名額`);
+
+        // 2. 重置為全新第 1 題（空白題目 + A/B/C/D）與新房號
+        state.roomId = genRoomCode();
+        state.responses = {};
+        state.teacherLocalImage = "";
+        state.config.status = "open";
+        state.config.roundId = 1;
+        state.config.type = "choice";
+        state.config.multiSelect = false;
+        state.config.question = "";
+        state.config.options = ["A", "B", "C", "D"];
+        state.config.correctAnswers = [];
+        state.config.showCorrect = false;
+        state.config.imageData = "";
+
+        $("inpQuestion").value = "";
+        $("chkMultiSelect").checked = false;
+        $("typeChoiceBtn").classList.add("active");
+        $("typeTextBtn").classList.remove("active");
+        $("choiceEditor").classList.remove("hidden");
+        $("multiSelectWrap").classList.remove("hidden");
+        $("teacherImgPreviewBox").classList.add("hidden");
+        renderOptionsEditor();
+        renderQrAndUrl();
+        if (state.useFirebase && state.authorized) subscribeRoom(state.roomId);
         renderTeacherStats();
-        logEvent("老師端按下結束本節課，已通知所有學生裝置斷線釋放名額");
-        showToast("已結束本節課，學生端已自動離線釋放名額");
+        switchTeacherPage("edit");
+        showToast("已結束本節課並重置為全新第 1 題（舊紀錄已封存）");
       };
 
       // QR Code & 房間
