@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-theme="purple">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
@@ -7,7 +7,28 @@
   <!-- QR Code 生成套件 (CDN: cdnjs qrcode-generator) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
   <style>
-    :root {
+    :root,
+    html[data-theme="purple"] {
+      --bg: #f6f2ff;
+      --surface: #ffffff;
+      --surface-2: #f4eeff;
+      --border: #ddd6fe;
+      --text: #2e1065;
+      --muted: #6d5b97;
+      --primary: #8b5cf6;
+      --primary-hover: #7c3aed;
+      --primary-soft: #f3e8ff;
+      --success: #16a34a;
+      --success-soft: #f0fdf4;
+      --warning: #d97706;
+      --warning-soft: #fffbeb;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --purple: #7c3aed;
+      --radius: 14px;
+      --shadow: 0 4px 18px rgba(109, 40, 217, 0.08);
+    }
+    html[data-theme="blue"] {
       --bg: #f1f5f9;
       --surface: #ffffff;
       --surface-2: #f8fafc;
@@ -17,15 +38,43 @@
       --primary: #2563eb;
       --primary-hover: #1d4ed8;
       --primary-soft: #eff6ff;
-      --success: #16a34a;
-      --success-soft: #f0fdf4;
-      --warning: #d97706;
-      --warning-soft: #fffbeb;
-      --danger: #dc2626;
-      --danger-soft: #fef2f2;
-      --purple: #7c3aed;
-      --radius: 14px;
       --shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+    }
+    html[data-theme="mint"] {
+      --bg: #effcf7;
+      --surface: #ffffff;
+      --surface-2: #e6f9f1;
+      --border: #a7f3d0;
+      --text: #064e3b;
+      --muted: #3b7a68;
+      --primary: #10b981;
+      --primary-hover: #059669;
+      --primary-soft: #d1fae5;
+      --shadow: 0 4px 18px rgba(5, 150, 105, 0.08);
+    }
+    html[data-theme="peach"] {
+      --bg: #fff5f8;
+      --surface: #ffffff;
+      --surface-2: #ffedf3;
+      --border: #fbcfe8;
+      --text: #500724;
+      --muted: #8c4f69;
+      --primary: #ec4899;
+      --primary-hover: #db2777;
+      --primary-soft: #fce7f3;
+      --shadow: 0 4px 18px rgba(219, 39, 119, 0.08);
+    }
+    html[data-theme="warm"] {
+      --bg: #fdf8ee;
+      --surface: #fffdf9;
+      --surface-2: #f8efe0;
+      --border: #eadbc1;
+      --text: #452c12;
+      --muted: #7c6244;
+      --primary: #d97706;
+      --primary-hover: #b45309;
+      --primary-soft: #fef3c7;
+      --shadow: 0 4px 18px rgba(180, 83, 9, 0.08);
     }
 
     * { box-sizing: border-box; }
@@ -334,6 +383,14 @@
       <span id="quotaBadge" class="brand-badge badge-fb hidden" title="Firebase Spark 免費版同時在線上限 100 人"></span>
     </div>
     <div class="topbar-actions">
+      <select id="selTheme" class="select" style="width:auto;padding:5px 10px;font-size:0.82rem;font-weight:700;" title="切換頁面配色">
+        <option value="purple">🎨 馬卡隆紫</option>
+        <option value="blue">🎨 晴空藍</option>
+        <option value="mint">🎨 薄荷綠</option>
+        <option value="peach">🎨 蜜桃粉</option>
+        <option value="warm">🎨 護眼暖米</option>
+      </select>
+      <a href="guide.html" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">📖 使用說明</a>
       <button id="btnEventLogToggle" class="btn btn-sm" type="button">🔌 連線紀錄</button>
       <button id="btnSettings" class="btn btn-sm btn-soft" type="button">⚙️ Firebase 與帳號設定</button>
     </div>
@@ -830,7 +887,8 @@
       DEVICE_ID: "cv_student_device_id_v1",
       SEAT_NO: "cv_student_seat_no_v1",
       STUDENT_NAME: "cv_student_name_v1",
-      QUESTION_BANK: "cv_question_bank_v1"
+      QUESTION_BANK: "cv_question_bank_v1",
+      THEME: "cv_theme_v1"
     };
 
     /* =========================================================================
@@ -2450,6 +2508,16 @@
       }
 
       bindEvents();
+      const savedTheme = localStorage.getItem(LS_KEYS.THEME) || "purple";
+      document.documentElement.setAttribute("data-theme", savedTheme);
+      if ($("selTheme")) {
+        $("selTheme").value = savedTheme;
+        $("selTheme").onchange = () => {
+          const t = $("selTheme").value;
+          document.documentElement.setAttribute("data-theme", t);
+          localStorage.setItem(LS_KEYS.THEME, t);
+        };
+      }
       if (!isStudentOnly) initQuestionBank();
       await initBackend();
     }
