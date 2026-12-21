@@ -91,6 +91,18 @@
     .warn-banner {
       background: #7f1d1d; color: #fecaca; padding: 8px 12px; font-size: 0.8rem; font-weight: 700; text-align: center;
     }
+    .cam-overlay {
+      position: absolute; inset: 0; z-index: 12;
+      background: rgba(15, 7, 32, 0.92);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 20px; text-align: center; gap: 12px;
+    }
+    .cam-card {
+      max-width: 360px; width: 100%;
+      background: rgba(43, 24, 74, 0.92); border: 1px solid var(--border);
+      border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .cam-help { font-size: 0.82rem; color: var(--muted); line-height: 1.55; text-align: left; }
   </style>
 </head>
 <body>
@@ -123,6 +135,27 @@
       <video id="video" playsinline autoplay muted></video>
       <canvas id="overlay"></canvas>
       <canvas id="snapCanvas" class="hidden"></canvas>
+
+      <div id="camOverlay" class="cam-overlay">
+        <div class="cam-card">
+          <div style="font-size:1.05rem;font-weight:900;">📷 準備開啟手機後置鏡頭</div>
+          <div id="inAppWarn" class="hidden" style="background:rgba(239,68,68,0.2);border:1px solid rgba(239,68,68,0.5);border-radius:10px;padding:10px;font-size:0.8rem;color:#fecaca;text-align:left;line-height:1.5;">
+            ⚠️ 偵測到您正使用 <strong>LINE / 社群 App 內建瀏覽器</strong>，可能無法開啟相機！請點右上角「⋯」選擇<strong>「以預設瀏覽器（Safari／Chrome）開啟」</strong>，或先點下方複製網址貼到瀏覽器。
+            <div style="margin-top:8px;">
+              <button id="btnCopyPageUrl" class="icon-btn on" type="button">🔗 複製本頁網址</button>
+            </div>
+          </div>
+          <div id="camMsg" class="cam-help">
+            請點擊下方按鈕並允許相機權限，即可即時掃描紙卡。<br/>
+            若手機無法開啟即時鏡頭，也可直接使用下方「原生相機拍照辨識」。
+          </div>
+          <button id="btnStartCam" class="big-btn" type="button">📷 點此開啟後置鏡頭</button>
+          <label class="big-btn muted" style="text-align:center;cursor:pointer;display:block;">
+            📸 改用手機原生相機拍照辨識
+            <input id="inpNativePhoto" type="file" accept="image/*" capture="environment" class="hidden" />
+          </label>
+        </div>
+      </div>
 
       <div id="snapControls" class="snap-btn-wrap hidden">
         <button id="btnTakeSnap" class="big-btn" type="button">📸 拍一張全景統計</button>
@@ -510,23 +543,108 @@
     const video = $("video");
     const overlay = $("overlay");
     const octx = overlay.getContext("2d");
+    let camLoopRunning = false;
 
-    async function startCamera() {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
-          audio: false
-        });
-        video.srcObject = stream;
-        await video.play().catch(() => {});
-        videoTrack = stream.getVideoTracks()[0];
-        const caps = videoTrack.getCapabilities?.();
-        if (caps?.torch) $("btnTorch").classList.remove("hidden");
+    const ua = navigator.userAgent || "";
+    if (/Line\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(ua)) {
+      $("inAppWarn").classList.remove("hidden");
+    }
+    $("btnCopyPageUrl").onclick = () => {
+      navigator.clipboard?.writeText(location.href).then(() => showToast("已複製網址，請貼到 Safari / Chrome 開啟"));
+    };
+
+    async function startCamera(isUserTap = false) {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        $("camOverlay").classList.remove("hidden");
+        $("camMsg").innerHTML = "❌ 此瀏覽器不支援即時相機 API（<code>getUserMedia</code>）。<br/>請改用 <strong>Safari / Chrome</strong> 開啟，或直接點下方「📸 改用手機原生相機拍照辨識」。";
+        return;
+      }
+
+      const constraintsList = [
+        { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+        { video: { facingMode: "environment" }, audio: false },
+        { video: true, audio: false }
+      ];
+
+      let stream = null;
+      let lastErr = null;
+      for (const c of constraintsList) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(c);
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError" || err?.name === "SecurityError") {
+            break;
+          }
+        }
+      }
+
+      if (!stream) {
+        $("camOverlay").classList.remove("hidden");
+        const name = lastErr?.name || "";
+        let tip = `無法開啟鏡頭（${name || "未知錯誤"}）。`;
+        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+          tip = `<strong>❌ 相機權限被拒絕</strong><br/>
+          • <strong>iPhone Safari</strong>：點網址列左側「大小／設定」→「網站設定」→「相機」改為「允許」，然後重新整理。<br/>
+          • <strong>Android Chrome</strong>：點網址列左側「🔒／設定圖示」→「權限」→ 開啟「相機」，然後重新整理。<br/>
+          • 或直接點下方 <strong>「📸 改用手機原生相機拍照辨識」</strong> 也能立刻掃描！`;
+        } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+          tip = "❌ 找不到可用的相機鏡頭，請改用下方「📸 改用手機原生相機拍照辨識」。";
+        } else if (name === "NotReadableError" || name === "TrackStartError") {
+          tip = "❌ 相機正被其他 App 佔用中，請關閉其他相機 App 後重試。";
+        }
+        $("camMsg").innerHTML = tip;
+        $("btnStartCam").textContent = "🔄 重新嘗試開啟鏡頭";
+        if (isUserTap) showToast("相機權限未開啟，請依畫面說明允許或改用原生相機拍照");
+        return;
+      }
+
+      video.setAttribute("playsinline", "");
+      video.setAttribute("muted", "");
+      video.muted = true;
+      video.srcObject = stream;
+      await video.play().catch(() => {});
+      videoTrack = stream.getVideoTracks()[0];
+      const caps = videoTrack?.getCapabilities?.();
+      if (caps?.torch) $("btnTorch").classList.remove("hidden");
+      $("camOverlay").classList.add("hidden");
+      if (!camLoopRunning) {
+        camLoopRunning = true;
         requestAnimationFrame(scanLoop);
-      } catch (err) {
-        showToast("無法開啟後置鏡頭，請確認已允許相機權限");
       }
     }
+
+    $("btnStartCam").onclick = () => startCamera(true);
+
+    $("inpNativePhoto").onchange = (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        $("camOverlay").classList.add("hidden");
+        mode = "snap";
+        $("btnModeSnap").classList.add("active");
+        $("btnModeLive").classList.remove("active");
+        $("snapControls").classList.remove("hidden");
+        const snapCanvas = $("snapCanvas");
+        const { cards, w, h } = detectCards(img, 1280);
+        snapCanvas.width = w; snapCanvas.height = h;
+        const sctx = snapCanvas.getContext("2d");
+        sctx.drawImage(img, 0, 0, w, h);
+        drawBoxes(sctx, w, h, w, h, cards);
+        snapCanvas.classList.remove("hidden");
+        pendingSnapDetections = cards;
+        $("btnTakeSnap").classList.add("hidden");
+        $("btnSendSnap").classList.remove("hidden");
+        $("btnRetakeSnap").classList.remove("hidden");
+        showToast(`照片共偵測到 ${cards.length} 張紙卡，確認無誤請按「✅ 確認送出」`);
+      };
+      img.src = url;
+      e.target.value = "";
+    };
 
     let lastTick = 0;
     function scanLoop(ts) {
@@ -660,7 +778,7 @@
     };
 
     initFirebase();
-    startCamera();
+    startCamera(false);
   </script>
 </body>
 </html>
