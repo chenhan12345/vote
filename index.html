@@ -463,12 +463,29 @@
           </div>
 
           <!-- 老師操作按鈕列 -->
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
             <button id="btnPushQuestion" class="btn btn-primary" type="button">🚀 更新／發布題目</button>
             <button id="btnToggleStats" class="btn" type="button">🙈 隱藏統計結果</button>
             <button id="btnToggleLock" class="btn btn-warning" type="button">🔒 鎖定作答</button>
+            <span id="editRoomStatusPill" class="brand-badge badge-fb">開放作答中</span>
             <button id="btnNextRound" class="btn btn-success" type="button">⏭️ 開始下一題（清空作答）</button>
             <button id="btnClearResponses" class="btn" type="button">🔄 清空作答</button>
+          </div>
+
+          <!-- 預先建立與匯入題庫（上限 5 題，支援選擇／簡答／填空並存） -->
+          <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+              <div style="font-size:0.92rem;font-weight:800;">📚 預先題庫（上限 5 題，可混合選擇／簡答／填空） <span id="bankCountBadge" class="brand-badge badge-sim">0 / 5</span></div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                <button id="btnSaveToBank" class="btn btn-sm btn-soft" type="button">➕ 存目前題目至題庫</button>
+                <button id="btnOpenBankImport" class="btn btn-sm" type="button">📥 匯入題目</button>
+                <button id="btnExportBank" class="btn btn-sm" type="button">📤 匯出 JSON</button>
+                <button id="btnClearBank" class="btn btn-sm btn-danger" type="button">🗑️ 清空</button>
+              </div>
+            </div>
+            <div id="questionBankList" style="display:flex;flex-direction:column;gap:8px;">
+              <div style="padding:10px;text-align:center;color:var(--muted);font-size:0.84rem;background:var(--surface-2);border:1px dashed var(--border);border-radius:10px;">尚未儲存預先題目。可在上方出題後按「➕ 存目前題目至題庫」，或按「📥 匯入題目」（上限 5 題）。</div>
+            </div>
           </div>
 
           <!-- Spark 連線節約設定 & 結束本節課 -->
@@ -529,9 +546,6 @@
             <!-- 統計區 -->
             <div class="card-title">
               <span>📈 即時作答統計（已收到 <span id="respCountText">0</span> 份）</span>
-              <div style="display:flex;gap:6px;">
-                <button id="btnSim10Votes" class="btn btn-sm" type="button">🎲 隨機加入 10 位模擬作答</button>
-              </div>
             </div>
 
             <div id="statsHiddenBanner" class="hidden" style="padding:26px;text-align:center;border-radius:12px;background:#f8fafc;border:1px dashed #cbd5e1;color:var(--muted);font-weight:700;">
@@ -757,6 +771,32 @@
     </div>
   </div>
 
+  <!-- 匯入題庫彈窗（上限 5 題，支援 JSON / CSV） -->
+  <div id="bankImportModal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:620px;">
+      <div class="card-title">
+        <span>📥 匯入題庫（上限 5 題，支援選擇／簡答／填空並存）</span>
+        <button id="btnCloseBankImport" class="btn btn-sm" type="button">✕</button>
+      </div>
+      <div style="font-size:0.84rem;color:var(--muted);margin-bottom:10px;line-height:1.6;">
+        支援 <strong>CSV</strong>（<code>題型,題目,允許複選,選項1,選項2,選項3,選項4</code>）或 <strong>JSON</strong> 陣列。題型可填 <code>選擇</code>／<code>簡答</code>／<code>填空</code>。超出 5 題時僅會保留前 5 題。
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <label class="btn btn-sm btn-soft" style="cursor:pointer;">
+          📂 選擇 .csv / .json 檔案
+          <input id="inpBankFile" type="file" accept=".csv,.json,text/csv,application/json" class="hidden" />
+        </label>
+        <button id="btnDownloadBankCsvTpl" class="btn btn-sm" type="button">⬇️ 下載 CSV 範本</button>
+        <button id="btnDownloadBankJsonTpl" class="btn btn-sm" type="button">⬇️ 下載 JSON 範本</button>
+      </div>
+      <textarea id="inpBankPaste" class="textarea" style="min-height:160px;font-family:monospace;font-size:0.8rem;" placeholder='貼上 CSV 或 JSON 內容，例如：&#10;題型,題目,允許複選,選項1,選項2,選項3,選項4&#10;選擇,水的沸點是幾度？,false,80°C,90°C,100°C,120°C&#10;簡答,請舉出一個生活中的熱對流例子。'></textarea>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button id="btnBankImportAppend" class="btn" type="button">➕ 追加匯入</button>
+        <button id="btnBankImportReplace" class="btn btn-primary" type="button">🔄 覆蓋匯入（最多 5 題）</button>
+      </div>
+    </div>
+  </div>
+
   <!-- A4 列印容器 -->
   <div id="printReportContainer"></div>
 
@@ -789,7 +829,8 @@
       HISTORY: "cv_session_history_v1",
       DEVICE_ID: "cv_student_device_id_v1",
       SEAT_NO: "cv_student_seat_no_v1",
-      STUDENT_NAME: "cv_student_name_v1"
+      STUDENT_NAME: "cv_student_name_v1",
+      QUESTION_BANK: "cv_question_bank_v1"
     };
 
     /* =========================================================================
@@ -1458,8 +1499,12 @@
       $("roundBadge").textContent = `第 ${state.config.roundId} 題`;
       const isEnded = state.config.status === "ended";
       const isLocked = state.config.status === "locked";
-      $("roomStatusPill").textContent = isEnded ? "已結束課堂" : (isLocked ? "作答已鎖定" : "開放作答中");
-      $("roomStatusPill").className = "brand-badge " + (isEnded ? "badge-err" : (isLocked ? "badge-sim" : "badge-fb"));
+      const statusText = isEnded ? "已結束課堂" : (isLocked ? "作答已鎖定" : "開放作答中");
+      const statusCls = "brand-badge " + (isEnded ? "badge-err" : (isLocked ? "badge-sim" : "badge-fb"));
+      $("roomStatusPill").textContent = statusText;
+      $("roomStatusPill").className = statusCls;
+      $("editRoomStatusPill").textContent = statusText;
+      $("editRoomStatusPill").className = statusCls;
       const lockLabel = isLocked ? "🔓 開放作答" : "🔒 鎖定作答";
       const statsLabel = state.config.showStats ? "🙈 隱藏統計結果" : "👁️ 顯示統計結果";
       $("btnToggleLock").textContent = lockLabel;
@@ -2277,29 +2322,6 @@
         showToast(`已切換為新同學裝置 (${nextId.slice(-4)})`);
       };
 
-      $("btnSim10Votes").onclick = async () => {
-        for (let i = 1; i <= 10; i++) {
-          const did = `sim_${Date.now().toString(36)}_${i}`;
-          const ans = state.config.type === "choice"
-            ? state.config.options[Math.floor(Math.random() * state.config.options.length)]
-            : ["分子動能增加", "溫度維持 0°C", "正在吸熱融化", "密度變大"][i % 4];
-          state.responses[did] = {
-            roundId: state.config.roundId,
-            seatNo: String(i).padStart(2, "0"),
-            answer: ans,
-            updatedAt: Date.now()
-          };
-        }
-        if (state.useFirebase && state.authorized) {
-          await fb.set(fb.ref(fb.db, `rooms/${state.roomId}/responses`), state.responses);
-        } else {
-          notifySim();
-          if (bc) bc.postMessage({ roomId: state.roomId, config: state.config, responses: state.responses });
-        }
-        renderTeacherStats();
-        showToast("已隨機加入 10 位模擬作答");
-      };
-
       $("btnLoadDemoSession").onclick = () => {
         const c = document.createElement("canvas");
         c.width = 480; c.height = 240;
@@ -2428,7 +2450,281 @@
       }
 
       bindEvents();
+      if (!isStudentOnly) initQuestionBank();
       await initBackend();
+    }
+
+    /* =========================================================================
+       預先建立與匯入題庫（上限 5 題，支援選擇／複選／簡答／填空並存）
+       ========================================================================= */
+    const MAX_BANK_SIZE = 5;
+    let questionBank = [];
+
+    function loadQuestionBank() {
+      try {
+        const arr = JSON.parse(localStorage.getItem(LS_KEYS.QUESTION_BANK) || "[]");
+        questionBank = Array.isArray(arr) ? arr.slice(0, MAX_BANK_SIZE) : [];
+      } catch {
+        questionBank = [];
+      }
+    }
+
+    function saveQuestionBank() {
+      try {
+        localStorage.setItem(LS_KEYS.QUESTION_BANK, JSON.stringify(questionBank.slice(0, MAX_BANK_SIZE)));
+      } catch {
+        showToast("瀏覽器本機儲存空間已滿（建議減少題目截圖或清空舊歷程）");
+      }
+    }
+
+    function normalizeBankItem(raw) {
+      if (!raw || typeof raw !== "object") return null;
+      const t = String(raw.type || "choice").trim().toLowerCase();
+      const isText = t === "text" || t.includes("簡答") || t.includes("填空") || t.includes("文字");
+      const isMulti = Boolean(raw.multiSelect === true || raw.multiSelect === "true" || raw.multiSelect === "是" || raw.multiSelect === "1" || t.includes("複選"));
+      const question = String(raw.question || "").trim();
+      if (!question) return null;
+      let options = [];
+      if (!isText) {
+        options = Array.isArray(raw.options)
+          ? raw.options.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 6)
+          : [];
+        if (options.length < 2) options = ["選項 A", "選項 B"];
+      }
+      return {
+        type: isText ? "text" : "choice",
+        multiSelect: isText ? false : isMulti,
+        question,
+        options,
+        imageData: typeof raw.imageData === "string" && raw.imageData.startsWith("data:image/") ? raw.imageData : ""
+      };
+    }
+
+    function splitCsvLine(line) {
+      const out = [];
+      let cur = "", inQ = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (inQ) {
+          if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+          else if (ch === '"') inQ = false;
+          else cur += ch;
+        } else {
+          if (ch === '"') inQ = true;
+          else if (ch === ",") { out.push(cur.trim()); cur = ""; }
+          else cur += ch;
+        }
+      }
+      out.push(cur.trim());
+      return out;
+    }
+
+    function parseBankImportText(rawText) {
+      const text = String(rawText || "").replace(/^\uFEFF/, "").trim();
+      if (!text) return [];
+      if (text.startsWith("[") || text.startsWith("{")) {
+        const parsed = JSON.parse(text);
+        const list = Array.isArray(parsed) ? parsed : [parsed];
+        return list.map(normalizeBankItem).filter(Boolean);
+      }
+      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      if (!lines.length) return [];
+      const firstCols = splitCsvLine(lines[0]);
+      const startIdx = (firstCols[0].includes("題型") || firstCols[0].toLowerCase() === "type") ? 1 : 0;
+      const items = [];
+      for (let i = startIdx; i < lines.length; i++) {
+        const cols = splitCsvLine(lines[i]);
+        if (cols.length < 2) continue;
+        const typeStr = cols[0];
+        const question = cols[1];
+        const multiStr = cols[2] || "";
+        const options = cols.slice(3).filter(Boolean);
+        const item = normalizeBankItem({
+          type: typeStr,
+          question,
+          multiSelect: ["true", "是", "1", "yes", "y", "複選"].includes(multiStr.toLowerCase()),
+          options
+        });
+        if (item) items.push(item);
+      }
+      return items;
+    }
+
+    function applyBankItemToEditor(item) {
+      state.config.type = item.type;
+      state.config.multiSelect = item.multiSelect;
+      state.config.question = item.question;
+      state.config.options = item.type === "choice" ? [...item.options] : ["選項 A", "選項 B"];
+      state.config.imageData = item.imageData || "";
+      state.teacherLocalImage = item.imageData || "";
+
+      $("inpQuestion").value = item.question;
+      $("chkMultiSelect").checked = item.multiSelect;
+      if (item.type === "choice") {
+        $("typeChoiceBtn").classList.add("active"); $("typeTextBtn").classList.remove("active");
+        $("choiceEditor").classList.remove("hidden"); $("multiSelectWrap").classList.remove("hidden");
+      } else {
+        $("typeTextBtn").classList.add("active"); $("typeChoiceBtn").classList.remove("active");
+        $("choiceEditor").classList.add("hidden"); $("multiSelectWrap").classList.add("hidden");
+      }
+      renderOptionsEditor();
+      if (item.imageData) {
+        $("teacherImgPreview").src = item.imageData;
+        $("imgCompressInfo").textContent = "已載入題庫圖片";
+        $("teacherImgPreviewBox").classList.remove("hidden");
+      } else {
+        $("teacherImgPreviewBox").classList.add("hidden");
+      }
+    }
+
+    async function publishBankItem(idx) {
+      const item = questionBank[idx];
+      if (!item) return;
+      archiveCurrentRound();
+      applyBankItemToEditor(item);
+      state.config.roundId += 1;
+      state.config.status = "open";
+      await clearCloudResponses();
+      const ok = await pushTeacherConfig(true);
+      renderTeacherStats();
+      if (ok) {
+        $("btnPageResult").click();
+        showToast(`已發布題庫第 ${idx + 1} 題（本場第 ${state.config.roundId} 題）`);
+      }
+    }
+
+    function renderQuestionBank() {
+      const badge = $("bankCountBadge");
+      const list = $("questionBankList");
+      badge.textContent = `${questionBank.length} / ${MAX_BANK_SIZE}`;
+      badge.className = "brand-badge " + (questionBank.length >= MAX_BANK_SIZE ? "badge-sim" : "badge-fb");
+      if (!questionBank.length) {
+        list.innerHTML = `<div style="padding:10px;text-align:center;color:var(--muted);font-size:0.84rem;background:var(--surface-2);border:1px dashed var(--border);border-radius:10px;">尚未儲存預先題目。可在上方出題後按「➕ 存目前題目至題庫」，或按「📥 匯入題目」（上限 5 題）。</div>`;
+        return;
+      }
+      list.innerHTML = questionBank.map((item, idx) => {
+        const typeLabel = item.type === "text" ? "簡答／填空" : (item.multiSelect ? "複選題" : "單選題");
+        const typeCls = item.type === "text" ? "badge-sim" : "badge-fb";
+        const optTxt = item.type === "choice" ? `（選項：${item.options.map(esc).join(" / ")}）` : "";
+        const imgTag = item.imageData ? " 🖼️含圖" : "";
+        return `
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);">
+            <div style="flex:1;min-width:200px;">
+              <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+                <span class="brand-badge ${typeCls}">Q${idx + 1} ${typeLabel}</span>${imgTag ? `<span style="font-size:0.75rem;color:var(--muted);">${imgTag}</span>` : ""}
+              </div>
+              <div style="font-weight:700;font-size:0.9rem;">${esc(item.question)}</div>
+              ${optTxt ? `<div style="font-size:0.78rem;color:var(--muted);margin-top:2px;">${optTxt}</div>` : ""}
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-sm" data-bank-load="${idx}" type="button">✏️ 載入</button>
+              <button class="btn btn-sm btn-primary" data-bank-pub="${idx}" type="button">▶ 發布此題</button>
+              <button class="btn btn-sm btn-danger" data-bank-del="${idx}" type="button">🗑️</button>
+            </div>
+          </div>`;
+      }).join("");
+
+      list.querySelectorAll("[data-bank-load]").forEach((btn) => {
+        btn.onclick = () => {
+          const item = questionBank[Number(btn.dataset.bankLoad)];
+          if (item) { applyBankItemToEditor(item); showToast("已載入題目至編輯區"); }
+        };
+      });
+      list.querySelectorAll("[data-bank-pub]").forEach((btn) => {
+        btn.onclick = () => publishBankItem(Number(btn.dataset.bankPub));
+      });
+      list.querySelectorAll("[data-bank-del]").forEach((btn) => {
+        btn.onclick = () => {
+          questionBank.splice(Number(btn.dataset.bankDel), 1);
+          saveQuestionBank();
+          renderQuestionBank();
+          showToast("已刪除題庫項目");
+        };
+      });
+    }
+
+    function initQuestionBank() {
+      loadQuestionBank();
+      renderQuestionBank();
+
+      $("btnSaveToBank").onclick = () => {
+        if (questionBank.length >= MAX_BANK_SIZE) {
+          return showToast(`題庫已達上限 ${MAX_BANK_SIZE} 題，請先刪除舊題目`);
+        }
+        const item = normalizeBankItem({
+          type: state.config.type,
+          multiSelect: state.config.multiSelect,
+          question: $("inpQuestion").value.trim(),
+          options: state.config.options,
+          imageData: state.teacherLocalImage || state.config.imageData || ""
+        });
+        if (!item) return showToast("請先輸入題目文字再存入題庫");
+        questionBank.push(item);
+        saveQuestionBank();
+        renderQuestionBank();
+        showToast(`已存入預先題庫（${questionBank.length}/${MAX_BANK_SIZE}）`);
+      };
+
+      $("btnExportBank").onclick = () => {
+        if (!questionBank.length) return showToast("題庫目前為空");
+        downloadTextFile(`${getExportPrefix()}_預先題庫.json`, JSON.stringify(questionBank, null, 2), "application/json;charset=utf-8");
+      };
+
+      $("btnClearBank").onclick = () => {
+        if (!questionBank.length) return;
+        questionBank = [];
+        saveQuestionBank();
+        renderQuestionBank();
+        showToast("已清空預先題庫");
+      };
+
+      $("btnOpenBankImport").onclick = () => $("bankImportModal").classList.remove("hidden");
+      $("btnCloseBankImport").onclick = () => $("bankImportModal").classList.add("hidden");
+
+      $("inpBankFile").onchange = async (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        $("inpBankPaste").value = await f.text();
+        e.target.value = "";
+        showToast(`已讀取 ${f.name}，請點「追加匯入」或「覆蓋匯入」`);
+      };
+
+      $("btnDownloadBankCsvTpl").onclick = () => {
+        const tpl = "\uFEFF題型,題目,允許複選,選項1,選項2,選項3,選項4\r\n選擇,冰塊融化時溫度會如何變化？,false,上升,下降,維持不變,先升後降\r\n複選,下列哪些屬於熱的傳播方式？,true,傳導,對流,輻射,折射\r\n簡答,請舉出一個生活中的熱對流例子。,,,,,\r\n";
+        downloadTextFile("題庫匯入範本.csv", tpl, "text/csv;charset=utf-8");
+      };
+
+      $("btnDownloadBankJsonTpl").onclick = () => {
+        const tpl = [
+          { type: "choice", multiSelect: false, question: "冰塊融化時溫度會如何變化？", options: ["上升", "下降", "維持不變", "先升後降"] },
+          { type: "choice", multiSelect: true, question: "下列哪些屬於熱的傳播方式？", options: ["傳導", "對流", "輻射", "折射"] },
+          { type: "text", question: "請舉出一個生活中的熱對流例子。" }
+        ];
+        downloadTextFile("題庫匯入範本.json", JSON.stringify(tpl, null, 2), "application/json;charset=utf-8");
+      };
+
+      const doImport = (mode) => {
+        try {
+          const parsed = parseBankImportText($("inpBankPaste").value);
+          if (!parsed.length) return showToast("未解析到有效題目，請檢查格式");
+          if (mode === "replace") {
+            questionBank = parsed.slice(0, MAX_BANK_SIZE);
+          } else {
+            const avail = MAX_BANK_SIZE - questionBank.length;
+            if (avail <= 0) return showToast(`題庫已滿（上限 ${MAX_BANK_SIZE} 題），請改用「覆蓋匯入」`);
+            questionBank = questionBank.concat(parsed.slice(0, avail));
+          }
+          saveQuestionBank();
+          renderQuestionBank();
+          $("bankImportModal").classList.add("hidden");
+          const trimmedNote = parsed.length > MAX_BANK_SIZE ? `（超過上限已自動保留前 ${MAX_BANK_SIZE} 題）` : "";
+          showToast(`已匯入題庫（目前 ${questionBank.length}/${MAX_BANK_SIZE} 題）${trimmedNote}`);
+        } catch (err) {
+          showToast(`匯入格式錯誤：${err.message}`);
+        }
+      };
+      $("btnBankImportAppend").onclick = () => doImport("append");
+      $("btnBankImportReplace").onclick = () => doImport("replace");
     }
 
     bootstrap();
