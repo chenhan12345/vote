@@ -990,17 +990,53 @@
     let fbRespUnsub = null;
     let fbQuotaUnsub = null;
     let presenceStarted = false;
+    let myPresRef = null;
+    let teacherIdleTimer = null;
+    const TEACHER_IDLE_MS = 30 * 60 * 1000;
+
+    function clearTeacherIdleTimer() {
+      if (teacherIdleTimer) { clearTimeout(teacherIdleTimer); teacherIdleTimer = null; }
+    }
+
+    function resetTeacherIdleTimer() {
+      if (isStudentOnly || !state.useFirebase || !state.user) return;
+      clearTeacherIdleTimer();
+      teacherIdleTimer = setTimeout(async () => {
+        if (!state.user || !fb) return;
+        archiveCurrentRound();
+        if (myPresRef) await fb.remove(myPresRef).catch(() => {});
+        await fb.signOut(fb.auth).catch(() => {});
+        fb.goOffline(fb.db);
+        logEvent("老師端閒置超過 30 分鐘，已自動登出並釋放連線名額");
+        showToast("閒置超過 30 分鐘，已自動登出並釋放連線名額");
+      }, TEACHER_IDLE_MS);
+    }
+
+    async function teacherDisconnectAndRelease(reason) {
+      if (!state.useFirebase || !fb || isStudentOnly) return;
+      clearTeacherIdleTimer();
+      if (fbConfigUnsub) { fbConfigUnsub(); fbConfigUnsub = null; }
+      if (fbRespUnsub) { fbRespUnsub(); fbRespUnsub = null; }
+      if (fbQuotaUnsub) { fbQuotaUnsub(); fbQuotaUnsub = null; }
+      if (myPresRef) await fb.remove(myPresRef).catch(() => {});
+      fb.goOffline(fb.db);
+      $("quotaBadge").classList.add("hidden");
+      $("connBadge").textContent = "已離線（未登入釋放名額）";
+      $("connBadge").className = "brand-badge badge-sim";
+      if (reason) logEvent(reason);
+    }
 
     function startPresenceTracking() {
       if (!state.useFirebase || !fb || presenceStarted) return;
       presenceStarted = true;
       const presenceId = (isStudentOnly ? "stu_" : "tch_") + state.student.deviceId + "_" + Math.random().toString(36).slice(2, 6);
-      const presRef = fb.ref(fb.db, `presence/${presenceId}`);
+      myPresRef = fb.ref(fb.db, `presence/${presenceId}`);
       const connRef = fb.ref(fb.db, ".info/connected");
       fb.onValue(connRef, (snap) => {
         if (snap.val() === true) {
-          fb.onDisconnect(presRef).remove().catch(() => {});
-          fb.set(presRef, {
+          if (!isStudentOnly && !state.user) return;
+          fb.onDisconnect(myPresRef).remove().catch(() => {});
+          fb.set(myPresRef, {
             role: isStudentOnly ? "student" : "teacher",
             ts: Date.now()
           }).catch(() => {});
@@ -1051,19 +1087,33 @@
         $("connBadge").className = "brand-badge badge-fb";
         $("connStatusDetail").textContent = `已連線至 Firebase Realtime Database：${activeCfgInfo.cfg.databaseURL}`;
         logEvent(`Firebase 初始化成功 (${activeCfgInfo.cfg.projectId})`);
-        startPresenceTracking();
 
         if (!isStudentOnly) {
+          ["pointerdown", "keydown", "touchstart"].forEach((evt) => {
+            window.addEventListener(evt, resetTeacherIdleTimer, { passive: true });
+          });
           fb.onAuthStateChanged(auth, async (user) => {
             state.user = user || null;
             await checkTeacherPermission();
             renderAuthUI();
-            if (state.authorized) {
+            if (state.user && state.authorized) {
+              fb.goOnline(fb.db);
+              startPresenceTracking();
+              if (myPresRef) {
+                fb.onDisconnect(myPresRef).remove().catch(() => {});
+                fb.set(myPresRef, { role: "teacher", ts: Date.now() }).catch(() => {});
+              }
+              $("connBadge").textContent = activeCfgInfo.source === "override" ? "Firebase 已連線（覆蓋設定）" : "Firebase 已連線（內建設定）";
+              $("connBadge").className = "brand-badge badge-fb";
+              resetTeacherIdleTimer();
               await pushTeacherConfig(false);
               subscribeRoom(state.roomId);
+            } else {
+              await teacherDisconnectAndRelease("老師端未登入，已釋放即時連線名額");
             }
           });
         } else {
+          startPresenceTracking();
           subscribeRoom(state.roomId);
         }
       } catch (err) {
@@ -1895,11 +1945,20 @@
         try {
           const provider = new fb.GoogleAuthProvider();
           await fb.signInWithPopup(fb.auth, provider);
+          fb.goOnline(fb.db);
         } catch (err) {
           showToast(`登入失敗：${err.message}`);
         }
       };
-      $("btnGoogleLogout").onclick = () => fb && fb.signOut(fb.auth);
+      $("btnGoogleLogout").onclick = async () => {
+        if (!fb) return;
+        clearTeacherIdleTimer();
+        if (myPresRef) await fb.remove(myPresRef).catch(() => {});
+        await fb.signOut(fb.auth).catch(() => {});
+        fb.goOffline(fb.db);
+        logEvent("老師已手動登出並釋放即時連線名額");
+        showToast("已登出並斷線釋放連線名額");
+      };
 
       // 課堂資訊列記憶
       ["clsName", "clsDate", "clsNote"].forEach((id) => {
