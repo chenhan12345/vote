@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>課堂紙卡答題卡產生器｜DIY 塗黑座號卡與 1–63 對照表</title>
+  <title>課堂紙卡答題卡產生器｜A4 直式滿版・PDF 匯出・1–63 對照表</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <style>
     :root, html[data-theme="purple"] {
       --bg: #f6f2ff; --surface: #ffffff; --surface-2: #f4eeff; --border: #ddd6fe;
@@ -33,36 +34,67 @@
     .topbar {
       position: sticky; top: 0; z-index: 30;
       background: rgba(255,255,255,0.94); backdrop-filter: blur(8px);
-      border-bottom: 1px solid var(--border); padding: 12px 18px;
-      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid var(--border); padding: 12px 16px;
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
     }
     .btn, .select, .input {
-      font-family: inherit; font-size: 0.88rem; font-weight: 700;
-      border-radius: 10px; padding: 7px 14px; border: 1px solid var(--border);
+      font-family: inherit; font-size: 0.86rem; font-weight: 700;
+      border-radius: 10px; padding: 7px 13px; border: 1px solid var(--border);
       background: var(--surface); color: var(--text); cursor: pointer; text-decoration: none;
     }
     .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
     .btn-primary:hover { background: var(--primary-hover); }
-    .wrap { max-width: 1120px; margin: 18px auto 40px; padding: 0 16px; }
-    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .btn-pdf { background: #dc2626; color: #fff; border-color: #dc2626; }
+    .btn-pdf:hover { background: #b91c1c; }
+    .btn:disabled { opacity: 0.6; cursor: wait; }
+    .wrap { max-width: 1040px; margin: 16px auto 40px; padding: 0 12px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
     .tab-btn {
-      padding: 10px 18px; border-radius: 12px; border: 1px solid var(--border);
-      background: var(--surface); color: var(--muted); font-weight: 800; cursor: pointer;
+      padding: 10px 16px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--muted); font-weight: 800; cursor: pointer; font-size: 0.88rem;
     }
     .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
     .panel {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px;
       box-shadow: 0 4px 18px rgba(0,0,0,0.05);
     }
     .hidden { display: none !important; }
-    .cards-grid-4 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
-    .cards-grid-6 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-    .card-cell {
-      border: 1px dashed #94a3b8; border-radius: 12px; padding: 10px; background: #fff;
-      display: flex; flex-direction: column; align-items: center; break-inside: avoid;
+    .controls-row {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px;
+      padding: 12px; background: var(--surface-2); border-radius: 12px; border: 1px solid var(--border);
     }
-    .card-cell svg { width: 100%; max-width: 290px; height: auto; display: block; }
-    .card-tip { font-size: 0.78rem; color: #475569; margin-top: 4px; text-align: center; font-weight: 700; }
+    .page-meta {
+      text-align: center; font-size: 0.8rem; color: var(--muted); font-weight: 700; margin: 8px 0 6px;
+    }
+    /* True A4 portrait page container (210 : 297) */
+    .a4-page {
+      width: 100%; max-width: 794px; aspect-ratio: 210 / 297;
+      margin: 0 auto 18px; background: #fff;
+      border: 1px solid #cbd5e1; border-radius: 6px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+      padding: 2.8%;
+      display: grid; gap: 2%;
+      overflow: hidden;
+    }
+    .a4-grid-1 { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+    .a4-grid-2 { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+    .a4-grid-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+    .a4-grid-6 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr 1fr; }
+    .card-cell {
+      border: 1px dashed #94a3b8; border-radius: 6px; padding: 3%; background: #fff;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      min-width: 0; min-height: 0; overflow: hidden;
+    }
+    .card-cell.empty { border-color: transparent; background: transparent; }
+    .card-cell svg {
+      width: 100%; height: 100%; max-width: 100%; max-height: calc(100% - 16px);
+      display: block; object-fit: contain;
+    }
+    .card-tip {
+      font-size: clamp(9px, 1.35vw, 12px); color: #475569; margin-top: 2px;
+      text-align: center; font-weight: 700; line-height: 1.2; white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+    }
     .chart-grid {
       display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px;
     }
@@ -79,31 +111,32 @@
       display: flex; align-items: center; justify-content: center; color: #94a3b8; background: #fff;
     }
     .mini-cell.on { background: #000; border-color: #000; color: #fff; }
-    .controls-row {
-      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px;
-      padding: 12px; background: var(--surface-2); border-radius: 12px; border: 1px solid var(--border);
-    }
     footer {
-      max-width: 1120px; margin: 24px auto 30px; padding: 14px 16px; text-align: center;
+      max-width: 1040px; margin: 20px auto 30px; padding: 14px 16px; text-align: center;
       color: var(--muted); font-size: 0.82rem; border-top: 1px solid var(--border);
     }
-    @media (max-width: 640px) {
-      .cards-grid-4, .cards-grid-6 { grid-template-columns: 1fr; }
-    }
     @media print {
-      .topbar, .tabs, .controls-row, footer, .no-print { display: none !important; }
-      body { background: #fff; }
-      .wrap { max-width: 100%; margin: 0; padding: 0; }
-      .panel { border: none; box-shadow: none; padding: 0; }
-      .cards-grid-4 { grid-template-columns: repeat(2, 1fr); gap: 8mm; }
-      .cards-grid-6 { grid-template-columns: repeat(3, 1fr); gap: 4mm; }
+      @page { size: A4 portrait; margin: 6mm; }
+      .topbar, .tabs, .controls-row, .page-meta, footer, .no-print { display: none !important; }
+      body { background: #fff !important; }
+      .wrap { max-width: none !important; margin: 0 !important; padding: 0 !important; }
+      .panel { border: none !important; box-shadow: none !important; padding: 0 !important; background: #fff !important; }
+      .a4-page {
+        width: 198mm !important; height: 284mm !important; max-width: none !important;
+        aspect-ratio: auto !important; margin: 0 !important; padding: 3mm !important;
+        border: none !important; border-radius: 0 !important; box-shadow: none !important;
+        gap: 3mm !important;
+        break-after: page; page-break-after: always;
+      }
+      .a4-page:last-child { break-after: auto; page-break-after: auto; }
+      .card-tip { font-size: 9pt !important; }
       .chart-grid { grid-template-columns: repeat(9, 1fr); gap: 4px; }
     }
   </style>
 </head>
 <body>
   <header class="topbar">
-    <div style="font-weight:900;font-size:1rem;">🖨️ 課堂答題卡產生器｜公版 DIY 塗黑座號卡 &amp; 1–63 對照表</div>
+    <div style="font-weight:900;font-size:0.98rem;">🖨️ 課堂答題卡產生器｜A4 直式滿版 &amp; 1–63 對照表</div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
       <select id="selTheme" class="select" title="切換配色">
         <option value="purple">🎨 馬卡龍紫</option>
@@ -112,7 +145,6 @@
         <option value="peach">🎨 蜜桃粉</option>
         <option value="warm">🎨 護眼暖米</option>
       </select>
-      <button type="button" class="btn btn-primary" onclick="window.print()">🖨️ 列印本頁（A4）</button>
       <a href="index.html" class="btn">← 返回投票系統</a>
     </div>
   </header>
@@ -120,43 +152,57 @@
   <main class="wrap">
     <div class="tabs no-print">
       <button class="tab-btn active" data-tab="diy" type="button">✂️ 公版 DIY 塗黑座號卡（講義封底專用）</button>
-      <button class="tab-btn" data-tab="chart" type="button">🔢 1–63 號塗黑對照表（整頁 A4）</button>
       <button class="tab-btn" data-tab="batch" type="button">🎟️ 批次產生已塗黑個人座號卡</button>
+      <button class="tab-btn" data-tab="chart" type="button">🔢 1–63 號塗黑對照表（整頁 A4）</button>
     </div>
 
     <!-- Tab 1: 公版 DIY 卡 -->
     <section id="tab-diy" class="panel">
       <div class="controls-row">
-        <span>每頁張數：</span>
-        <select id="selDiyCount" class="select">
-          <option value="4" selected>A4 一頁 4 張（推薦・大小適中）</option>
-          <option value="2">A4 一頁 2 張（超大辨識距離）</option>
-          <option value="6">A4 一頁 6 張（講義角落節省紙張）</option>
-          <option value="1">單張大圖（方便截圖放講義封底）</option>
-        </select>
-        <span style="font-size:0.84rem;color:var(--muted);">💡 把<strong>想選的答案轉到最上方</strong>舉起即可；用黑色奇異筆／2B 鉛筆塗黑座號格，<strong>沒塗也能用快拍模式匿名計票！</strong></span>
+        <label>每頁張數：
+          <select id="selDiyCount" class="select">
+            <option value="1">A4 一頁 1 張（超大滿版）</option>
+            <option value="2">A4 一頁 2 張（上下滿版・遠距最穩）</option>
+            <option value="4" selected>A4 一頁 4 張（2×2 滿版・推薦）</option>
+            <option value="6">A4 一頁 6 張（2×3 滿版・省紙）</option>
+          </select>
+        </label>
+        <button id="btnDiyPrint" class="btn btn-primary" type="button">🖨️ 列印 A4</button>
+        <button id="btnDiyPdf" class="btn btn-pdf" type="button">📄 匯出 PDF</button>
+        <span style="font-size:0.8rem;color:var(--muted);">💡 自動滿版排版為 A4 直式；沿虛線剪下，<strong>把想選的字母轉到最上方</strong>舉起即可！</span>
       </div>
-      <div id="diyCardsArea" class="cards-grid-4"></div>
+      <div id="diyCardsArea"></div>
     </section>
 
-    <!-- Tab 2: 1–63 對照表 -->
-    <section id="tab-chart" class="panel hidden">
-      <div class="controls-row">
-        <strong style="font-size:0.95rem;">🔢 1–63 號二進位塗黑對照表（黑格 = 塗黑，白格 = 留白）</strong>
-        <span style="font-size:0.82rem;color:var(--muted);">排列順序：上排 <code>32 · 16 · 8</code> ／ 下排 <code>4 · 2 · 1</code>（例如 25 號 = 16 + 8 + 1）</span>
-      </div>
-      <div id="chartArea" class="chart-grid"></div>
-    </section>
-
-    <!-- Tab 3: 批次個人座號卡 -->
+    <!-- Tab 2: 批次個人座號卡 -->
     <section id="tab-batch" class="panel hidden">
       <div class="controls-row">
-        <label>起始座號：<input id="inpStartSeat" class="input" type="number" min="1" max="63" value="1" style="width:74px;" /></label>
-        <label>結束座號：<input id="inpEndSeat" class="input" type="number" min="1" max="63" value="32" style="width:74px;" /></label>
-        <button id="btnGenBatch" class="btn btn-primary" type="button">✨ 產生個人座號卡</button>
-        <span style="font-size:0.82rem;color:var(--muted);">直接幫全班同學自動塗黑 3×2 格子，剪下發給學生即可用！</span>
+        <label>起始座號：<input id="inpStartSeat" class="input" type="number" min="1" max="63" value="1" style="width:72px;" /></label>
+        <label>結束座號：<input id="inpEndSeat" class="input" type="number" min="1" max="63" value="32" style="width:72px;" /></label>
+        <label>每頁張數：
+          <select id="selBatchCount" class="select">
+            <option value="1">A4 一頁 1 張（超大滿版）</option>
+            <option value="2">A4 一頁 2 張（上下滿版）</option>
+            <option value="4" selected>A4 一頁 4 張（2×2 滿版・推薦）</option>
+            <option value="6">A4 一頁 6 張（2×3 滿版・省紙）</option>
+          </select>
+        </label>
+        <button id="btnGenBatch" class="btn" type="button">✨ 產生預覽</button>
+        <button id="btnBatchPrint" class="btn btn-primary" type="button">🖨️ 列印 A4</button>
+        <button id="btnBatchPdf" class="btn btn-pdf" type="button">📄 匯出 PDF</button>
       </div>
-      <div id="batchCardsArea" class="cards-grid-4"></div>
+      <div id="batchSummary" class="page-meta no-print"></div>
+      <div id="batchCardsArea"></div>
+    </section>
+
+    <!-- Tab 3: 1–63 對照表 -->
+    <section id="tab-chart" class="panel hidden">
+      <div class="controls-row">
+        <strong style="font-size:0.92rem;">🔢 1–63 號二進位塗黑對照表（黑格 = 塗黑，白格 = 留白）</strong>
+        <button type="button" class="btn btn-primary" onclick="window.print()">🖨️ 列印 A4 對照表</button>
+        <span style="font-size:0.8rem;color:var(--muted);">排列：上排 <code>32 · 16 · 8</code> ／ 下排 <code>4 · 2 · 1</code>（例如 25 號 = 16 + 8 + 1）</span>
+      </div>
+      <div id="chartArea" class="chart-grid"></div>
     </section>
   </main>
 
@@ -181,14 +227,12 @@
         btn.classList.add("active");
         const t = btn.dataset.tab;
         document.getElementById("tab-diy").classList.toggle("hidden", t !== "diy");
-        document.getElementById("tab-chart").classList.toggle("hidden", t !== "chart");
         document.getElementById("tab-batch").classList.toggle("hidden", t !== "batch");
+        document.getElementById("tab-chart").classList.toggle("hidden", t !== "chart");
       };
     });
 
     // Strict spec-compliant SVG generator (viewBox 0 0 260 260, outer 44..216, inner 60..200)
-    // TR corner is intentionally WHITE; TL/BL/BR are BLACK.
-    // A = top, B = right (rotate 90 CCW -> TR moves to TL), C = bottom (180 -> BL), D = left (90 CW -> BR)
     const CELLS = [
       { bit: 32, x: 86,  y: 102 },
       { bit: 16, x: 118, y: 102 },
@@ -201,53 +245,74 @@
     function buildCardSvg(seat = 0) {
       const cellsSvg = CELLS.map(({ bit, x, y }) => {
         const filled = seat > 0 && (seat & bit) !== 0;
-        return `
-          <rect x="${x}" y="${y}" width="24" height="24" fill="${filled ? "#000" : "#fff"}" stroke="#334155" stroke-width="1.6" />
-          <text x="${x + 12}" y="${y + 15.5}" text-anchor="middle" font-size="9" font-weight="700" fill="${filled ? "#ffffff" : "#94a3b8"}" font-family="sans-serif">${bit}</text>
-        `;
+        return `<rect x="${x}" y="${y}" width="24" height="24" fill="${filled ? "#000" : "#fff"}" stroke="#334155" stroke-width="1.6" />` +
+               `<text x="${x + 12}" y="${y + 15.5}" text-anchor="middle" font-size="9" font-weight="700" fill="${filled ? "#ffffff" : "#94a3b8"}" font-family="sans-serif">${bit}</text>`;
       }).join("");
 
       const seatTag = seat > 0 ? `#${String(seat).padStart(2, "0")}` : "座號：____";
-      return `
-        <svg viewBox="0 0 260 260" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="紙卡答題卡 ${seatTag}">
-          <rect x="0" y="0" width="260" height="260" fill="#ffffff" />
-          <!-- 四邊答案方向標記（將要選的字母轉至最上方） -->
-          <text x="130" y="29" text-anchor="middle" font-size="24" font-weight="900" fill="#0f172a" font-family="sans-serif">A</text>
-          <text x="236" y="130" text-anchor="middle" dominant-baseline="central" font-size="24" font-weight="900" fill="#0f172a" font-family="sans-serif" transform="rotate(90 236 130)">B</text>
-          <text x="130" y="236" text-anchor="middle" dominant-baseline="central" font-size="24" font-weight="900" fill="#0f172a" font-family="sans-serif" transform="rotate(180 130 236)">C</text>
-          <text x="24" y="130" text-anchor="middle" dominant-baseline="central" font-size="24" font-weight="900" fill="#0f172a" font-family="sans-serif" transform="rotate(-90 24 130)">D</text>
+      return `<svg viewBox="0 0 260 260" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="紙卡答題卡 ${seatTag}">
+        <rect x="0" y="0" width="260" height="260" fill="#ffffff" />
+        <text x="130" y="29" text-anchor="middle" font-size="24" font-weight="900" fill="#0f172a" font-family="sans-serif">A</text>
+        <text x="236" y="130" text-anchor="middle" dominant-baseline="central" font-size="24" font-weight="900" fill="#0f172a" font-family="sans-serif" transform="rotate(90 236 130)">B</text>
+        <text x="130" y="236" text-anchor="middle" dominant-baseline="central" font-size="24" font-weight="900" fill="#0f172a" font-family="sans-serif" transform="rotate(180 130 236)">C</text>
+        <text x="24" y="130" text-anchor="middle" dominant-baseline="central" font-size="24" font-weight="900" fill="#0f172a" font-family="sans-serif" transform="rotate(-90 24 130)">D</text>
+        <rect x="44" y="44" width="172" height="172" fill="#000000" />
+        <rect x="60" y="60" width="140" height="140" fill="#ffffff" />
+        <rect x="60" y="60" width="18" height="18" fill="#000000" />
+        <rect x="60" y="182" width="18" height="18" fill="#000000" />
+        <rect x="182" y="182" width="18" height="18" fill="#000000" />
+        <rect x="182" y="60" width="18" height="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.6" />
+        <text x="130" y="87" text-anchor="middle" font-size="11" font-weight="800" fill="#475569" font-family="sans-serif">${seatTag}</text>
+        ${cellsSvg}
+        <text x="130" y="180" text-anchor="middle" font-size="8.5" font-weight="700" fill="#64748b" font-family="sans-serif">答案轉到最上方 ▲</text>
+      </svg>`;
+    }
 
-          <!-- 實心粗黑正方形外框 (44..216, 172x172) -->
-          <rect x="44" y="44" width="172" height="172" fill="#000000" />
-          <!-- 內部純白區 (60..200, 140x140) -->
-          <rect x="60" y="60" width="140" height="140" fill="#ffffff" />
+    const GRID_SPEC = {
+      1: { cols: 1, rows: 1, cls: "a4-grid-1" },
+      2: { cols: 1, rows: 2, cls: "a4-grid-2" },
+      4: { cols: 2, rows: 2, cls: "a4-grid-4" },
+      6: { cols: 2, rows: 3, cls: "a4-grid-6" }
+    };
 
-          <!-- 四個內角落定位塊：TL/BL/BR 黑，TR 故意留白 -->
-          <rect x="60" y="60" width="18" height="18" fill="#000000" />
-          <rect x="60" y="182" width="18" height="18" fill="#000000" />
-          <rect x="182" y="182" width="18" height="18" fill="#000000" />
-          <rect x="182" y="60" width="18" height="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.6" />
-
-          <!-- 座號標記（位於上方空白安全帶，不干擾掃描格） -->
-          <text x="130" y="87" text-anchor="middle" font-size="11" font-weight="800" fill="#475569" font-family="sans-serif">${seatTag}</text>
-
-          <!-- 中央 3×2 二進位座號格 -->
-          ${cellsSvg}
-
-          <!-- 下方小字提示（不干擾格位亮度） -->
-          <text x="130" y="180" text-anchor="middle" font-size="8.5" font-weight="700" fill="#64748b" font-family="sans-serif">答案轉到最上方 ▲</text>
-        </svg>`;
+    function renderA4Pages(containerId, seats, perPage) {
+      const spec = GRID_SPEC[perPage] || GRID_SPEC[4];
+      const pages = [];
+      for (let i = 0; i < seats.length; i += perPage) {
+        pages.push(seats.slice(i, i + perPage));
+      }
+      document.getElementById(containerId).innerHTML = pages.map((chunk, pIdx) => {
+        const cells = Array.from({ length: perPage }, (_, idx) => {
+          if (idx >= chunk.length) return `<div class="card-cell empty"></div>`;
+          const s = chunk[idx];
+          const tip = s > 0
+            ? `第 ${String(s).padStart(2, "0")} 號專用卡 · 沿虛線剪下`
+            : `公版 DIY 座號卡 · 塗黑座號（1–63）沿虛線剪下`;
+          return `<div class="card-cell">${buildCardSvg(s)}<div class="card-tip">${tip}</div></div>`;
+        }).join("");
+        return `<div class="page-meta no-print">A4 直式第 ${pIdx + 1} / ${pages.length} 頁（每頁 ${perPage} 張）</div><div class="a4-page ${spec.cls}">${cells}</div>`;
+      }).join("");
     }
 
     function renderDiyCards() {
-      const n = Number(document.getElementById("selDiyCount").value);
-      const area = document.getElementById("diyCardsArea");
-      area.className = n === 6 ? "cards-grid-6" : (n === 1 ? "" : "cards-grid-4");
-      area.innerHTML = Array.from({ length: n }).map(() => `
-        <div class="card-cell" style="${n === 1 ? "max-width:440px;margin:0 auto;" : ""}">
-          ${buildCardSvg(0)}
-          <div class="card-tip">把想選的字母轉至「最上方」舉起 · 黑筆塗黑對應座號格（1–63）</div>
-        </div>`).join("");
+      const perPage = Number(document.getElementById("selDiyCount").value);
+      const seats = Array(perPage).fill(0);
+      renderA4Pages("diyCardsArea", seats, perPage);
+    }
+
+    function getBatchSeats() {
+      const s = Math.max(1, Math.min(63, Number(document.getElementById("inpStartSeat").value) || 1));
+      const e = Math.max(s, Math.min(63, Number(document.getElementById("inpEndSeat").value) || 32));
+      return { s, e, seats: Array.from({ length: e - s + 1 }, (_, i) => s + i) };
+    }
+
+    function renderBatch() {
+      const perPage = Number(document.getElementById("selBatchCount").value);
+      const { s, e, seats } = getBatchSeats();
+      const totalPages = Math.ceil(seats.length / perPage);
+      document.getElementById("batchSummary").textContent =
+        `已自動排版：${String(s).padStart(2, "0")}～${String(e).padStart(2, "0")} 號（共 ${seats.length} 張，分 ${totalPages} 頁 A4 直式滿版）`;
+      renderA4Pages("batchCardsArea", seats, perPage);
     }
 
     function renderChart() {
@@ -259,21 +324,103 @@
       }).join("");
     }
 
-    function renderBatch() {
-      const s = Math.max(1, Math.min(63, Number(document.getElementById("inpStartSeat").value) || 1));
-      const e = Math.max(s, Math.min(63, Number(document.getElementById("inpEndSeat").value) || 32));
-      const area = document.getElementById("batchCardsArea");
-      area.innerHTML = Array.from({ length: e - s + 1 }, (_, i) => {
-        const seat = s + i;
-        return `<div class="card-cell">${buildCardSvg(seat)}<div class="card-tip">第 ${String(seat).padStart(2, "0")} 號專用卡 · 答案轉到最上方</div></div>`;
-      }).join("");
+    // Crisp multi-page A4 Portrait PDF Exporter using jsPDF + SVG-to-Canvas
+    function svgToPngDataUrl(svgStr, pxSize = 900) {
+      return new Promise((resolve, reject) => {
+        const blob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => {
+          const c = document.createElement("canvas");
+          c.width = pxSize; c.height = pxSize;
+          const ctx = c.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, pxSize, pxSize);
+          ctx.drawImage(img, 0, 0, pxSize, pxSize);
+          URL.revokeObjectURL(url);
+          resolve(c.toDataURL("image/png"));
+        };
+        img.onerror = (err) => { URL.revokeObjectURL(url); reject(err); };
+        img.src = url;
+      });
+    }
+
+    async function exportSeatsToPdf(seats, perPage, filename, btnEl) {
+      if (!window.jspdf || !window.jspdf.jsPDF) {
+        alert("PDF 套件尚未載入完成，請改按「列印 A4」並選擇「另存為 PDF」。");
+        return;
+      }
+      const oldText = btnEl.textContent;
+      btnEl.disabled = true;
+      btnEl.textContent = "⏳ 產生 PDF 中…";
+      try {
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+        const spec = GRID_SPEC[perPage] || GRID_SPEC[4];
+        const margin = 6, gap = 3;
+        const pageW = 210, pageH = 297;
+        const cellW = (pageW - margin * 2 - gap * (spec.cols - 1)) / spec.cols;
+        const cellH = (pageH - margin * 2 - gap * (spec.rows - 1)) / spec.rows;
+
+        const cache = new Map();
+        const getImg = async (seat) => {
+          if (!cache.has(seat)) {
+            cache.set(seat, await svgToPngDataUrl(buildCardSvg(seat), 900));
+          }
+          return cache.get(seat);
+        };
+
+        for (let i = 0; i < seats.length; i += perPage) {
+          if (i > 0) pdf.addPage("a4", "portrait");
+          const chunk = seats.slice(i, i + perPage);
+          for (let j = 0; j < chunk.length; j++) {
+            const col = j % spec.cols;
+            const row = Math.floor(j / spec.cols);
+            const x = margin + col * (cellW + gap);
+            const y = margin + row * (cellH + gap);
+
+            // Dashed cut border
+            pdf.setDrawColor(148, 163, 184);
+            pdf.setLineWidth(0.3);
+            pdf.setLineDashPattern([2, 1.5], 0);
+            pdf.rect(x, y, cellW, cellH);
+
+            // Square SVG image centered inside cell with padding
+            const pad = 3;
+            const side = Math.min(cellW - pad * 2, cellH - pad * 2 - 4);
+            const ix = x + (cellW - side) / 2;
+            const iy = y + (cellH - side) / 2;
+            const imgData = await getImg(chunk[j]);
+            pdf.addImage(imgData, "PNG", ix, iy, side, side);
+          }
+        }
+        pdf.save(filename);
+      } catch (err) {
+        alert("匯出 PDF 失敗：" + err.message);
+      } finally {
+        btnEl.disabled = false;
+        btnEl.textContent = oldText;
+      }
     }
 
     document.getElementById("selDiyCount").onchange = renderDiyCards;
+    document.getElementById("selBatchCount").onchange = renderBatch;
     document.getElementById("btnGenBatch").onclick = renderBatch;
+    document.getElementById("btnDiyPrint").onclick = () => window.print();
+    document.getElementById("btnBatchPrint").onclick = () => window.print();
+    document.getElementById("btnDiyPdf").onclick = (e) => {
+      const perPage = Number(document.getElementById("selDiyCount").value);
+      exportSeatsToPdf(Array(perPage).fill(0), perPage, `公版DIY答題卡_每頁${perPage}張.pdf`, e.currentTarget);
+    };
+    document.getElementById("btnBatchPdf").onclick = (e) => {
+      const perPage = Number(document.getElementById("selBatchCount").value);
+      const { s, e: endSeat, seats } = getBatchSeats();
+      exportSeatsToPdf(seats, perPage, `個人座號卡_${String(s).padStart(2, "0")}至${String(endSeat).padStart(2, "0")}號_每頁${perPage}張.pdf`, e.currentTarget);
+    };
+
     renderDiyCards();
-    renderChart();
     renderBatch();
+    renderChart();
   </script>
 </body>
 </html>
