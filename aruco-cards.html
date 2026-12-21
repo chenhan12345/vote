@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="purple">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>課堂紙卡答題卡產生器｜DIY 塗黑座號卡與 1–63 對照表</title>
+  <style>
+    :root, html[data-theme="purple"] {
+      --bg: #f6f2ff; --surface: #ffffff; --surface-2: #f4eeff; --border: #ddd6fe;
+      --text: #2e1065; --muted: #6d5b97; --primary: #8b5cf6; --primary-hover: #7c3aed; --primary-soft: #f3e8ff;
+    }
+    html[data-theme="blue"] {
+      --bg: #f1f5f9; --surface: #ffffff; --surface-2: #f8fafc; --border: #e2e8f0;
+      --text: #0f172a; --muted: #64748b; --primary: #2563eb; --primary-hover: #1d4ed8; --primary-soft: #eff6ff;
+    }
+    html[data-theme="mint"] {
+      --bg: #effcf7; --surface: #ffffff; --surface-2: #e6f9f1; --border: #a7f3d0;
+      --text: #064e3b; --muted: #3b7a68; --primary: #10b981; --primary-hover: #059669; --primary-soft: #d1fae5;
+    }
+    html[data-theme="peach"] {
+      --bg: #fff5f8; --surface: #ffffff; --surface-2: #ffedf3; --border: #fbcfe8;
+      --text: #500724; --muted: #8c4f69; --primary: #ec4899; --primary-hover: #db2777; --primary-soft: #fce7f3;
+    }
+    html[data-theme="warm"] {
+      --bg: #fdf8ee; --surface: #fffdf9; --surface-2: #f8efe0; --border: #eadbc1;
+      --text: #452c12; --muted: #7c6244; --primary: #d97706; --primary-hover: #b45309; --primary-soft: #fef3c7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.5;
+    }
+    .topbar {
+      position: sticky; top: 0; z-index: 30;
+      background: rgba(255,255,255,0.94); backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border); padding: 12px 18px;
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+    }
+    .btn, .select, .input {
+      font-family: inherit; font-size: 0.88rem; font-weight: 700;
+      border-radius: 10px; padding: 7px 14px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); cursor: pointer; text-decoration: none;
+    }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .wrap { max-width: 1120px; margin: 18px auto 40px; padding: 0 16px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .tab-btn {
+      padding: 10px 18px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--muted); font-weight: 800; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .panel {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px;
+      box-shadow: 0 4px 18px rgba(0,0,0,0.05);
+    }
+    .hidden { display: none !important; }
+    .cards-grid-4 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    .cards-grid-6 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .card-cell {
+      border: 1px dashed #94a3b8; border-radius: 12px; padding: 10px; background: #fff;
+      display: flex; flex-direction: column; align-items: center; break-inside: avoid;
+    }
+    .card-cell svg { width: 100%; max-width: 290px; height: auto; display: block; }
+    .card-tip { font-size: 0.78rem; color: #475569; margin-top: 4px; text-align: center; font-weight: 700; }
+    .chart-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px;
+    }
+    .chart-item {
+      border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 4px; text-align: center; background: #fff;
+      break-inside: avoid;
+    }
+    .chart-num { font-size: 0.85rem; font-weight: 900; color: #0f172a; margin-bottom: 4px; }
+    .mini-grid {
+      display: grid; grid-template-columns: repeat(3, 18px); gap: 3px; justify-content: center;
+    }
+    .mini-cell {
+      width: 18px; height: 18px; border: 1.5px solid #334155; font-size: 8px; font-weight: 800;
+      display: flex; align-items: center; justify-content: center; color: #94a3b8; background: #fff;
+    }
+    .mini-cell.on { background: #000; border-color: #000; color: #fff; }
+    .controls-row {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px;
+      padding: 12px; background: var(--surface-2); border-radius: 12px; border: 1px solid var(--border);
+    }
+    footer {
+      max-width: 1120px; margin: 24px auto 30px; padding: 14px 16px; text-align: center;
+      color: var(--muted); font-size: 0.82rem; border-top: 1px solid var(--border);
+    }
+    @media (max-width: 640px) {
+      .cards-grid-4, .cards-grid-6 { grid-template-columns: 1fr; }
+    }
+    @media print {
+      .topbar, .tabs, .controls-row, footer, .no-print { display: none !important; }
+      body { background: #fff; }
+      .wrap { max-width: 100%; margin: 0; padding: 0; }
+      .panel { border: none; box-shadow: none; padding: 0; }
+      .cards-grid-4 { grid-template-columns: repeat(2, 1fr); gap: 8mm; }
+      .cards-grid-6 { grid-template-columns: repeat(3, 1fr); gap: 4mm; }
+      .chart-grid { grid-template-columns: repeat(9, 1fr); gap: 4px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div style="font-weight:900;font-size:1rem;">🖨️ 課堂答題卡產生器｜公版 DIY 塗黑座號卡 &amp; 1–63 對照表</div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+      <select id="selTheme" class="select" title="切換配色">
+        <option value="purple">🎨 馬卡隆紫</option>
+        <option value="blue">🎨 晴空藍</option>
+        <option value="mint">🎨 薄荷綠</option>
+        <option value="peach">🎨 蜜桃粉</option>
+        <option value="warm">🎨 護眼暖米</option>
+      </select>
+      <button type="button" class="btn btn-primary" onclick="window.print()">🖨️ 列印本頁（A4）</button>
+      <a href="index.html" class="btn">← 返回投票系統</a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="tabs no-print">
+      <button class="tab-btn active" data-tab="diy" type="button">✂️ 公版 DIY 塗黑座號卡（講義封底專用）</button>
+      <button class="tab-btn" data-tab="chart" type="button">🔢 1–63 號塗黑對照表（整頁 A4）</button>
+      <button class="tab-btn" data-tab="batch" type="button">🎟️ 批次產生已塗黑個人座號卡</button>
+    </div>
+
+    <!-- Tab 1: 公版 DIY 卡 -->
+    <section id="tab-diy" class="panel">
+      <div class="controls-row">
+        <span>每頁張數：</span>
+        <select id="selDiyCount" class="select">
+          <option value="4" selected>A4 一頁 4 張（推薦・大小適中）</option>
+          <option value="2">A4 一頁 2 張（超大辨識距離）</option>
+          <option value="6">A4 一頁 6 張（講義角落節省紙張）</option>
+          <option value="1">單張大圖（方便截圖放講義封底）</option>
+        </select>
+        <span style="font-size:0.84rem;color:var(--muted);">💡 把<strong>想選的答案轉到最上方</strong>舉起即可；用黑色奇異筆／2B 鉛筆塗黑座號格，<strong>沒塗也能用快拍模式匿名計票！</strong></span>
+      </div>
+      <div id="diyCardsArea" class="cards-grid-4"></div>
+    </section>
+
+    <!-- Tab 2: 1–63 對照表 -->
+    <section id="tab-chart" class="panel hidden">
+      <div class="controls-row">
+        <strong style="font-size:0.95rem;">🔢 1–63 號二進位塗黑對照表（黑格 = 塗黑，白格 = 留白）</strong>
+        <span style="font-size:0.82rem;color:var(--muted);">排列順序：上排 <code>32 · 16 · 8</code> ／ 下排 <code>4 · 2 · 1</code>（例如 25 號 = 16 + 8 + 1）</span>
+      </div>
+      <div id="chartArea" class="chart-grid"></div>
+    </section>
+
+    <!-- Tab 3: 批次個人座號卡 -->
+    <section id="tab-batch" class="panel hidden">
+      <div class="controls-row">
+        <label>起始座號：<input id="inpStartSeat" class="input" type="number" min="1" max="63" value="1" style="width:74px;" /></label>
+        <label>結束座號：<input id="inpEndSeat" class="input" type="number" min="1" max="63" value="32" style="width:74px;" /></label>
+        <button id="btnGenBatch" class="btn btn-primary" type="button">✨ 產生個人座號卡</button>
+        <span style="font-size:0.82rem;color:var(--muted);">直接幫全班同學自動塗黑 3×2 格子，剪下發給學生即可用！</span>
+      </div>
+      <div id="batchCardsArea" class="cards-grid-4"></div>
+    </section>
+  </main>
+
+  <footer>
+    📊 課堂 QR Code 即時投票與簡答互動系統 · 由 <strong>大墩國中 Hank 老師</strong> 設計製作 · 免費開放教育教學使用
+  </footer>
+
+  <script>
+    const selTheme = document.getElementById("selTheme");
+    const savedTheme = localStorage.getItem("cv_theme_v1") || "purple";
+    document.documentElement.setAttribute("data-theme", savedTheme);
+    selTheme.value = savedTheme;
+    selTheme.onchange = () => {
+      document.documentElement.setAttribute("data-theme", selTheme.value);
+      localStorage.setItem("cv_theme_v1", selTheme.value);
+    };
+
+    // Tab switching
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const t = btn.dataset.tab;
+        document.getElementById("tab-diy").classList.toggle("hidden", t !== "diy");
+        document.getElementById("tab-chart").classList.toggle("hidden", t !== "chart");
+        document.getElementById("tab-batch").classList.toggle("hidden", t !== "batch");
+      };
+    });
+
+    // Strict spec-compliant SVG generator (viewBox 0 0 260 260, outer 44..216, inner 60..200)
+    // TR corner is intentionally WHITE; TL/BL/BR are BLACK.
+    // A = top, B = right (rotate 90 CCW -> TR moves to TL), C = bottom (180 -> BL), D = left (90 CW -> BR)
+    const CELLS = [
+      { bit: 32, x: 86,  y: 102 },
+      { bit: 16, x: 118, y: 102 },
+      { bit: 8,  x: 150, y: 102 },
+      { bit: 4,  x: 86,  y: 134 },
+      { bit: 2,  x: 118, y: 134 },
+      { bit: 1,  x: 150, y: 134 }
+    ];
+
+    function buildCardSvg(seat = 0) {
+      const cellsSvg = CELLS.map(({ bit, x, y }) => {
+        const filled = seat > 0 && (seat & bit) !== 0;
+        return `
+          <rect x="${x}" y="${y}" width="24" height="24" fill="${filled ? "#000" : "#fff"}" stroke="#334155" stroke-width="1.6" />
+          <text x="${x + 12}" y="${y + 15.5}" text-anchor="middle" font-size="9" font-weight="700" fill="${filled ? "#ffffff" : "#94a3b8"}" font-family="sans-serif">${bit}</text>
+        `;
+      }).join("");
+
+      const seatTag = seat > 0 ? `#${String(seat).padStart(2, "0")}` : "座號：____";
+      return `
+        <svg viewBox="0 0 260 260" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="紙卡答題卡 ${seatTag}">
+          <rect x="0" y="0" width="260" height="260" fill="#ffffff" />
+          <!-- 四邊答案方向標記（將要選的字母轉至最上方） -->
+          <text x="130" y="29" text-anchor="middle" font-size="24" font-weight="900" fill="#0f172a" font-family="sans-serif">A</text>
+          <text x="236" y="130" text-anchor="middle" dominant-baseline="central" font-size="24" font-weight="900" fill="#0f172a" font-family="sans-serif" transform="rotate(90 236 130)">B</text>
+          <text x="130" y="236" text-anchor="middle" dominant-baseline="central" font-size="24" font-weight="900" fill="#0f172a" font-family="sans-serif" transform="rotate(180 130 236)">C</text>
+          <text x="24" y="130" text-anchor="middle" dominant-baseline="central" font-size="24" font-weight="900" fill="#0f172a" font-family="sans-serif" transform="rotate(-90 24 130)">D</text>
+
+          <!-- 實心粗黑正方形外框 (44..216, 172x172) -->
+          <rect x="44" y="44" width="172" height="172" fill="#000000" />
+          <!-- 內部純白區 (60..200, 140x140) -->
+          <rect x="60" y="60" width="140" height="140" fill="#ffffff" />
+
+          <!-- 四個內角落定位塊：TL/BL/BR 黑，TR 故意留白 -->
+          <rect x="60" y="60" width="18" height="18" fill="#000000" />
+          <rect x="60" y="182" width="18" height="18" fill="#000000" />
+          <rect x="182" y="182" width="18" height="18" fill="#000000" />
+          <rect x="182" y="60" width="18" height="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="0.6" />
+
+          <!-- 座號標記（位於上方空白安全帶，不干擾掃描格） -->
+          <text x="130" y="87" text-anchor="middle" font-size="11" font-weight="800" fill="#475569" font-family="sans-serif">${seatTag}</text>
+
+          <!-- 中央 3×2 二進位座號格 -->
+          ${cellsSvg}
+
+          <!-- 下方小字提示（不干擾格位亮度） -->
+          <text x="130" y="180" text-anchor="middle" font-size="8.5" font-weight="700" fill="#64748b" font-family="sans-serif">答案轉到最上方 ▲</text>
+        </svg>`;
+    }
+
+    function renderDiyCards() {
+      const n = Number(document.getElementById("selDiyCount").value);
+      const area = document.getElementById("diyCardsArea");
+      area.className = n === 6 ? "cards-grid-6" : (n === 1 ? "" : "cards-grid-4");
+      area.innerHTML = Array.from({ length: n }).map(() => `
+        <div class="card-cell" style="${n === 1 ? "max-width:440px;margin:0 auto;" : ""}">
+          ${buildCardSvg(0)}
+          <div class="card-tip">把想選的字母轉至「最上方」舉起 · 黑筆塗黑對應座號格（1–63）</div>
+        </div>`).join("");
+    }
+
+    function renderChart() {
+      const bits = [32, 16, 8, 4, 2, 1];
+      document.getElementById("chartArea").innerHTML = Array.from({ length: 63 }, (_, i) => {
+        const seat = i + 1;
+        const cells = bits.map((b) => `<div class="mini-cell ${(seat & b) ? "on" : ""}">${b}</div>`).join("");
+        return `<div class="chart-item"><div class="chart-num">#${String(seat).padStart(2, "0")} 號</div><div class="mini-grid">${cells}</div></div>`;
+      }).join("");
+    }
+
+    function renderBatch() {
+      const s = Math.max(1, Math.min(63, Number(document.getElementById("inpStartSeat").value) || 1));
+      const e = Math.max(s, Math.min(63, Number(document.getElementById("inpEndSeat").value) || 32));
+      const area = document.getElementById("batchCardsArea");
+      area.innerHTML = Array.from({ length: e - s + 1 }, (_, i) => {
+        const seat = s + i;
+        return `<div class="card-cell">${buildCardSvg(seat)}<div class="card-tip">第 ${String(seat).padStart(2, "0")} 號專用卡 · 答案轉到最上方</div></div>`;
+      }).join("");
+    }
+
+    document.getElementById("selDiyCount").onchange = renderDiyCards;
+    document.getElementById("btnGenBatch").onclick = renderBatch;
+    renderDiyCards();
+    renderChart();
+    renderBatch();
+  </script>
+</body>
+</html>

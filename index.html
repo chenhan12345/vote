@@ -596,6 +596,8 @@
                   <button id="btnZoomQr" class="btn btn-sm btn-soft" type="button">🔍 放大 QR Code</button>
                   <button id="btnCopyUrl" class="btn btn-sm" type="button">🔗 複製加入連結</button>
                   <button id="btnNewRoom" class="btn btn-sm" type="button">🆕 換新房號</button>
+                  <button id="btnOpenScannerModal" class="btn btn-sm btn-primary" type="button">📱 手機掃描模式</button>
+                  <a href="./aruco-cards.html" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">🖨️ 答題卡 / 對照表</a>
                 </div>
               </div>
             </div>
@@ -747,6 +749,28 @@
       </div>
       <div style="margin-top:10px;font-size:1.8rem;font-weight:900;color:var(--primary);" id="qrModalRoom">A1B2</div>
       <div style="font-size:0.82rem;color:var(--muted);word-break:break-all;" id="qrModalUrl"></div>
+    </div>
+  </div>
+
+  <!-- 📱 手機無線紙卡掃描器 QR Code 彈窗 -->
+  <div id="scannerModal" class="modal-backdrop hidden">
+    <div class="modal" style="max-width:460px;text-align:center;">
+      <div class="modal-head">
+        <strong>📱 老師手機掃描變身無線紙卡掃描器</strong>
+        <button id="btnCloseScannerModal" class="btn btn-sm" type="button">✕</button>
+      </div>
+      <p style="font-size:0.86rem;color:var(--muted);margin:0 0 10px;line-height:1.5;">
+        用老師自己的手機相機掃描下方 QR Code，即可免裝 App 開啟後鏡頭連掃／快拍<strong>公版 DIY 塗黑座號卡</strong>，統計結果會即時同步回本畫面！
+      </p>
+      <div style="background:#fff;padding:12px;display:inline-block;border-radius:14px;border:1px solid var(--border);">
+        <canvas id="scannerQrCanvas" width="260" height="260"></canvas>
+      </div>
+      <div style="margin-top:8px;font-size:0.8rem;color:var(--muted);word-break:break-all;" id="scannerModalUrl"></div>
+      <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:12px;">
+        <button id="btnCopyScannerUrl" class="btn btn-sm" type="button">🔗 複製掃描器連結</button>
+        <a id="scannerOpenLink" href="./scanner.html" target="_blank" rel="noopener" class="btn btn-sm btn-soft" style="text-decoration:none;">↗ 直接開啟掃描器</a>
+        <a href="./aruco-cards.html" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">🖨️ 列印答題卡</a>
+      </div>
     </div>
   </div>
 
@@ -2330,6 +2354,16 @@
       $("qrCanvasWrap").onclick = () => $("qrModal").classList.remove("hidden");
       $("btnZoomQr").onclick = () => $("qrModal").classList.remove("hidden");
       $("btnCloseQrModal").onclick = () => $("qrModal").classList.add("hidden");
+      $("btnOpenScannerModal").onclick = () => {
+        const base = location.href.split("?")[0].split("#")[0].replace(/index\.html$/i, "");
+        const scanUrl = `${base}scanner.html?room=${encodeURIComponent(state.roomId)}&q=${encodeURIComponent(state.config.roundId || 1)}`;
+        $("scannerModalUrl").textContent = scanUrl;
+        $("scannerOpenLink").href = scanUrl;
+        drawQrToCanvas($("scannerQrCanvas"), scanUrl, 260);
+        $("scannerModal").classList.remove("hidden");
+      };
+      $("btnCloseScannerModal").onclick = () => $("scannerModal").classList.add("hidden");
+      $("btnCopyScannerUrl").onclick = () => navigator.clipboard.writeText($("scannerModalUrl").textContent).then(() => showToast("已複製手機掃描器連結"));
       $("btnCopyUrl").onclick = () => navigator.clipboard.writeText($("joinUrlText").textContent).then(() => showToast("已複製學生加入連結"));
       $("btnNewRoom").onclick = async () => {
         state.roomId = genRoomCode();

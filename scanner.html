@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="purple">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>手機無線紙卡掃描器｜課堂 QR Code 即時投票</title>
+  <style>
+    :root {
+      --bg: #1e1033; --surface: #2b184a; --border: rgba(221,214,254,0.22);
+      --text: #faf5ff; --muted: #d8b4fe; --primary: #8b5cf6; --ok: #22c55e; --warn: #facc15; --err: #ef4444;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; overflow: hidden;
+      font-family: "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif;
+      background: #0f0720; color: var(--text);
+    }
+    .app { display: flex; flex-direction: column; height: 100dvh; width: 100%; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border);
+      font-size: 0.82rem; z-index: 20;
+    }
+    .badge {
+      padding: 2px 8px; border-radius: 999px; font-weight: 800; font-size: 0.74rem;
+      background: rgba(139,92,246,0.28); border: 1px solid rgba(216,180,254,0.4);
+    }
+    .badge.ok { background: rgba(34,197,94,0.22); color: #86efac; border-color: rgba(34,197,94,0.45); }
+    .badge.warn { background: rgba(250,204,21,0.2); color: #fde047; border-color: rgba(250,204,21,0.45); }
+    .badge.err { background: rgba(239,68,68,0.22); color: #fca5a5; border-color: rgba(239,68,68,0.45); }
+    .mode-bar {
+      display: flex; gap: 6px; padding: 6px 10px; background: rgba(25,13,46,0.95);
+      border-bottom: 1px solid var(--border); align-items: center; justify-content: space-between; z-index: 20;
+    }
+    .seg { display: flex; background: rgba(255,255,255,0.08); border-radius: 10px; padding: 2px; gap: 2px; }
+    .seg button {
+      border: none; background: transparent; color: var(--muted); font-weight: 800;
+      padding: 5px 10px; border-radius: 8px; font-size: 0.78rem; cursor: pointer;
+    }
+    .seg button.active { background: var(--primary); color: #fff; }
+    .icon-btn {
+      border: 1px solid var(--border); background: rgba(255,255,255,0.08); color: #fff;
+      border-radius: 8px; padding: 5px 9px; font-size: 0.78rem; font-weight: 700; cursor: pointer;
+    }
+    .icon-btn.on { background: var(--primary); border-color: #c4b5fd; }
+    .stage {
+      position: relative; flex: 1; background: #000; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+    }
+    video, canvas#overlay, canvas#snapCanvas {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    }
+    canvas#snapCanvas { object-fit: contain; background: #090412; z-index: 10; }
+    canvas#overlay { pointer-events: none; z-index: 5; }
+    .snap-btn-wrap {
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      z-index: 15; display: flex; gap: 10px; align-items: center;
+    }
+    .big-btn {
+      border: none; border-radius: 999px; padding: 13px 22px; font-size: 0.96rem;
+      font-weight: 900; color: #fff; background: var(--primary);
+      box-shadow: 0 6px 20px rgba(0,0,0,0.45); cursor: pointer;
+    }
+    .big-btn.ok { background: var(--ok); color: #052e16; }
+    .big-btn.muted { background: #475569; }
+    .bottom {
+      background: var(--surface); border-top: 1px solid var(--border); padding: 8px 10px 10px; z-index: 20;
+    }
+    .stats-row {
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; text-align: center;
+    }
+    .stat-box {
+      background: rgba(255,255,255,0.08); border-radius: 10px; padding: 5px 4px;
+    }
+    .stat-box .lbl { font-size: 0.7rem; color: var(--muted); font-weight: 700; }
+    .stat-box .val { font-size: 1.05rem; font-weight: 900; }
+    .manual-drawer {
+      margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    }
+    .manual-drawer input, .manual-drawer select {
+      background: #170b2b; color: #fff; border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 8px; font-size: 0.85rem; font-weight: 700;
+    }
+    .toast {
+      position: fixed; top: 96px; left: 50%; transform: translateX(-50%);
+      background: rgba(15,23,42,0.92); color: #fff; padding: 7px 14px; border-radius: 999px;
+      font-size: 0.82rem; font-weight: 700; z-index: 50; pointer-events: none;
+    }
+    .hidden { display: none !important; }
+    .warn-banner {
+      background: #7f1d1d; color: #fecaca; padding: 8px 12px; font-size: 0.8rem; font-weight: 700; text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div id="httpsWarn" class="warn-banner hidden">⚠️ 非 HTTPS 連線，手機瀏覽器可能禁止開啟相機。請使用 GitHub Pages（https://）網址開啟。</div>
+
+    <header class="topbar">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <span style="font-weight:900;">📱 紙卡掃描器</span>
+        <span id="roomBadge" class="badge">房間 --</span>
+        <span id="roundBadge" class="badge">Q--</span>
+      </div>
+      <span id="connBadge" class="badge warn">連線中…</span>
+    </header>
+
+    <div class="mode-bar">
+      <div class="seg" role="group" aria-label="掃描模式">
+        <button id="btnModeLive" class="active" type="button">即時連掃</button>
+        <button id="btnModeSnap" type="button">定點快拍</button>
+      </div>
+      <div style="display:flex;gap:5px;">
+        <button id="btnPause" class="icon-btn" type="button">⏸ 暫停</button>
+        <button id="btnTorch" class="icon-btn hidden" type="button">🔦</button>
+        <button id="btnBeep" class="icon-btn on" type="button">🔊</button>
+        <button id="btnManualToggle" class="icon-btn" type="button">✏️ 補登</button>
+      </div>
+    </div>
+
+    <div class="stage">
+      <video id="video" playsinline autoplay muted></video>
+      <canvas id="overlay"></canvas>
+      <canvas id="snapCanvas" class="hidden"></canvas>
+
+      <div id="snapControls" class="snap-btn-wrap hidden">
+        <button id="btnTakeSnap" class="big-btn" type="button">📸 拍一張全景統計</button>
+        <button id="btnSendSnap" class="big-btn ok hidden" type="button">✅ 確認送出</button>
+        <button id="btnRetakeSnap" class="big-btn muted hidden" type="button">🔄 重拍</button>
+      </div>
+    </div>
+
+    <footer class="bottom">
+      <div class="stats-row">
+        <div class="stat-box"><div class="lbl">A</div><div id="cntA" class="val">0</div></div>
+        <div class="stat-box"><div class="lbl">B</div><div id="cntB" class="val">0</div></div>
+        <div class="stat-box"><div class="lbl">C</div><div id="cntC" class="val">0</div></div>
+        <div class="stat-box"><div class="lbl">D</div><div id="cntD" class="val">0</div></div>
+        <div class="stat-box"><div class="lbl">總計</div><div id="cntTotal" class="val">0</div></div>
+      </div>
+      <div id="manualDrawer" class="manual-drawer hidden">
+        <input id="inpManualSeat" type="number" min="1" max="63" placeholder="座號 1-63" style="width:94px;" />
+        <select id="selManualAns">
+          <option value="A">選 A</option>
+          <option value="B">選 B</option>
+          <option value="C">選 C</option>
+          <option value="D">選 D</option>
+        </select>
+        <button id="btnManualSave" class="icon-btn on" type="button">💾 補登／修正</button>
+        <span style="font-size:0.72rem;color:var(--muted);">可隨時覆蓋修正</span>
+      </div>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module">
+    const DEFAULT_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyBqrlTQWkupvJf7dECKVI189msgQOCnhrg",
+      authDomain: "classroom-vote-a3d0b.firebaseapp.com",
+      databaseURL: "https://classroom-vote-a3d0b-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "classroom-vote-a3d0b",
+      storageBucket: "classroom-vote-a3d0b.firebasestorage.app",
+      messagingSenderId: "456405810861",
+      appId: "1:456405810861:web:2a09e5bc2b93f23cea1024"
+    };
+
+    const params = new URLSearchParams(location.search);
+    const roomId = (params.get("room") || "").trim().toUpperCase();
+    const initialQ = Number(params.get("q") || "1");
+
+    const $ = (id) => document.getElementById(id);
+    $("roomBadge").textContent = roomId ? `房間 ${roomId}` : "未指定房號";
+    $("roundBadge").textContent = `Q${initialQ}`;
+
+    if (location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
+      $("httpsWarn").classList.remove("hidden");
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      $("toast").textContent = msg;
+      $("toast").classList.remove("hidden");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => $("toast").classList.add("hidden"), 2200);
+    }
+
+    let beepOn = true;
+    let audioCtx = null;
+    function playBeep() {
+      if (!beepOn) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine"; osc.frequency.value = 1120;
+        gain.gain.value = 0.08;
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.06);
+      } catch {}
+    }
+
+    // --- Firebase state ---
+    let fb = null;
+    let roomConfig = { roundId: initialQ, status: "open", options: ["A", "B", "C", "D"] };
+    let lastUploaded = new Map(); // seat -> answer (debounce live duplicates)
+    let mode = "live"; // "live" | "snap"
+    let paused = false;
+    let pendingSnapDetections = [];
+    let videoTrack = null;
+    let torchOn = false;
+
+    function mapLetterToOption(letter) {
+      const idx = { A: 0, B: 1, C: 2, D: 3 }[letter];
+      const opts = Array.isArray(roomConfig.options) ? roomConfig.options : [];
+      return (idx !== undefined && opts[idx]) ? opts[idx] : letter;
+    }
+
+    function optionToLetter(ans) {
+      const s = Array.isArray(ans) ? ans[0] : String(ans || "");
+      const opts = Array.isArray(roomConfig.options) ? roomConfig.options : [];
+      const i = opts.indexOf(s);
+      if (i >= 0 && i < 4) return ["A", "B", "C", "D"][i];
+      if (["A", "B", "C", "D"].includes(s)) return s;
+      return "";
+    }
+
+    async function writeCardResponse(devId, seatNo, answerLetter, label = "紙卡") {
+      if (!fb || !roomId) return false;
+      const payload = {
+        roundId: roomConfig.roundId || initialQ,
+        seatNo: String(seatNo),
+        studentName: label,
+        answer: mapLetterToOption(answerLetter),
+        updatedAt: Date.now()
+      };
+      try {
+        await fb.set(fb.ref(fb.db, `rooms/${roomId}/responses/${devId}`), payload);
+        return true;
+      } catch (err) {
+        showToast("寫入失敗：請確認老師端處於「開放作答中」");
+        return false;
+      }
+    }
+
+    async function initFirebase() {
+      if (!roomId) {
+        $("connBadge").textContent = "缺少 ?room= 參數";
+        $("connBadge").className = "badge err";
+        return;
+      }
+      try {
+        const [appMod, dbMod] = await Promise.all([
+          import("https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js"),
+          import("https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js")
+        ]);
+        const app = appMod.initializeApp(DEFAULT_FIREBASE_CONFIG);
+        const db = dbMod.getDatabase(app);
+        fb = { app, db, ...dbMod };
+
+        fb.onValue(fb.ref(db, `rooms/${roomId}/config`), (snap) => {
+          if (snap.exists()) {
+            const cfg = snap.val();
+            if (cfg.roundId !== roomConfig.roundId) lastUploaded.clear();
+            roomConfig = cfg;
+            $("roundBadge").textContent = `Q${cfg.roundId || 1}`;
+            const locked = cfg.status !== "open";
+            $("connBadge").textContent = locked ? "作答已鎖定" : "已連線同步";
+            $("connBadge").className = locked ? "badge warn" : "badge ok";
+          }
+        });
+
+        fb.onValue(fb.ref(db, `rooms/${roomId}/responses`), (snap) => {
+          const rid = roomConfig.roundId || initialQ;
+          const cnt = { A: 0, B: 0, C: 0, D: 0 };
+          let total = 0;
+          if (snap.exists()) {
+            Object.values(snap.val()).forEach((r) => {
+              if (!r || r.roundId !== rid) return;
+              total++;
+              const L = optionToLetter(r.answer);
+              if (L && cnt[L] !== undefined) cnt[L]++;
+            });
+          }
+          $("cntA").textContent = cnt.A;
+          $("cntB").textContent = cnt.B;
+          $("cntC").textContent = cnt.C;
+          $("cntD").textContent = cnt.D;
+          $("cntTotal").textContent = total;
+        });
+      } catch (e) {
+        $("connBadge").textContent = "連線失敗";
+        $("connBadge").className = "badge err";
+      }
+    }
+
+    // --- Pure-JS CV Pipeline (Exact Spec: 172x172 outer frame, 60..200 inner white, TR white, 3x2 grid) ---
+    const workCanvas = document.createElement("canvas");
+    const workCtx = workCanvas.getContext("2d", { willReadFrequently: true });
+
+    // Normalized cell coordinates relative to outer black frame (44..216 => width 172)
+    const n = (v) => (v - 44) / 172;
+    const CORNERS_UV = [
+      { key: "TL", u0: n(60),  v0: n(60),  u1: n(78),  v1: n(78)  }, // 0
+      { key: "TR", u0: n(182), v0: n(60),  u1: n(200), v1: n(78)  }, // 1
+      { key: "BR", u0: n(182), v0: n(182), u1: n(200), v1: n(200) }, // 2
+      { key: "BL", u0: n(60),  v0: n(182), u1: n(78),  v1: n(200) }  // 3
+    ];
+    const SEAT_CELLS_UV = [
+      { bit: 32, u0: n(86),  v0: n(102), u1: n(110), v1: n(126) },
+      { bit: 16, u0: n(118), v0: n(102), u1: n(142), v1: n(126) },
+      { bit: 8,  u0: n(150), v0: n(102), u1: n(174), v1: n(126) },
+      { bit: 4,  u0: n(86),  v0: n(134), u1: n(110), v1: n(158) },
+      { bit: 2,  u0: n(118), v0: n(134), u1: n(142), v1: n(158) },
+      { bit: 1,  u0: n(150), v0: n(134), u1: n(174), v1: n(158) }
+    ];
+
+    function bilerpPt(tl, tr, br, bl, u, v) {
+      const topX = tl.x + (tr.x - tl.x) * u;
+      const topY = tl.y + (tr.y - tl.y) * u;
+      const botX = bl.x + (br.x - bl.x) * u;
+      const botY = bl.y + (br.y - bl.y) * u;
+      return { x: topX + (botX - topX) * v, y: topY + (botY - topY) * v };
+    }
+
+    function rotateUV(u, v, brightIdx) {
+      // Map upright (u,v) where TR is white back to detected quad space
+      if (brightIdx === 1) return { u, v };         // TR => 0° (A)
+      if (brightIdx === 0) return { u: v, v: 1 - u }; // TL => 90° CCW (B)
+      if (brightIdx === 3) return { u: 1 - u, v: 1 - v }; // BL => 180° (C)
+      return { u: 1 - v, v: u };                      // BR => 90° CW (D)
+    }
+
+    function sampleGrayRect(gray, w, h, tl, tr, br, bl, u0, v0, u1, v1, shrink = 0.2) {
+      const du = (u1 - u0) * shrink, dv = (v1 - v0) * shrink;
+      const su0 = u0 + du, su1 = u1 - du, sv0 = v0 + dv, sv1 = v1 - dv;
+      let sum = 0, cnt = 0;
+      const steps = 4;
+      for (let iy = 0; iy <= steps; iy++) {
+        const v = sv0 + (sv1 - sv0) * (iy / steps);
+        for (let ix = 0; ix <= steps; ix++) {
+          const u = su0 + (su1 - su0) * (ix / steps);
+          const p = bilerpPt(tl, tr, br, bl, u, v);
+          const px = Math.round(p.x), py = Math.round(p.y);
+          if (px >= 0 && px < w && py >= 0 && py < h) {
+            sum += gray[py * w + px]; cnt++;
+          }
+        }
+      }
+      return cnt ? sum / cnt : 255;
+    }
+
+    function detectCards(imgSource, maxW = 560) {
+      const sw = imgSource.videoWidth || imgSource.width;
+      const sh = imgSource.videoHeight || imgSource.height;
+      if (!sw || !sh) return { cards: [], w: 0, h: 0 };
+      const scale = Math.min(1, maxW / sw);
+      const w = Math.round(sw * scale), h = Math.round(sh * scale);
+      workCanvas.width = w; workCanvas.height = h;
+      workCtx.drawImage(imgSource, 0, 0, w, h);
+      const data = workCtx.getImageData(0, 0, w, h).data;
+
+      // Grayscale + Integral Image
+      const gray = new Uint8Array(w * h);
+      const integral = new Int32Array((w + 1) * (h + 1));
+      for (let y = 0; y < h; y++) {
+        let rowSum = 0;
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          const g = (data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8;
+          gray[y * w + x] = g;
+          rowSum += g;
+          integral[(y + 1) * (w + 1) + (x + 1)] = integral[y * (w + 1) + (x + 1)] + rowSum;
+        }
+      }
+
+      // Adaptive threshold (1 = dark pixel)
+      const r = Math.max(8, Math.round(Math.min(w, h) * 0.045));
+      const bin = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) {
+        const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+        for (let x = 0; x < w; x++) {
+          const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+          const area = (x1 - x0 + 1) * (y1 - y0 + 1);
+          const sum = integral[(y1 + 1) * (w + 1) + (x1 + 1)]
+                    - integral[y0 * (w + 1) + (x1 + 1)]
+                    - integral[(y1 + 1) * (w + 1) + x0]
+                    + integral[y0 * (w + 1) + x0];
+          if (gray[y * w + x] < (sum / area) - 18) bin[y * w + x] = 1;
+        }
+      }
+
+      // Connected components (4-neighborhood BFS) for dark square frames
+      const visited = new Uint8Array(w * h);
+      const minArea = Math.max(120, (w * h) * 0.0018);
+      const maxArea = (w * h) * 0.55;
+      const cards = [];
+      const stack = new Int32Array(w * h);
+
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const idx = y * w + x;
+          if (!bin[idx] || visited[idx]) continue;
+          let sp = 0;
+          stack[sp++] = idx;
+          visited[idx] = 1;
+          let count = 0;
+          let minX = x, maxX = x, minY = y, maxY = y;
+          let minSum = x + y, maxSum = x + y, minDiff = x - y, maxDiff = x - y;
+          let tlX = x, tlY = y, brX = x, brY = y, trX = x, trY = y, blX = x, blY = y;
+
+          while (sp > 0) {
+            const p = stack[--sp];
+            const py = (p / w) | 0;
+            const px = p - py * w;
+            count++;
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
+            const s = px + py, d = px - py;
+            if (s < minSum) { minSum = s; tlX = px; tlY = py; }
+            if (s > maxSum) { maxSum = s; brX = px; brY = py; }
+            if (d > maxDiff) { maxDiff = d; trX = px; trY = py; }
+            if (d < minDiff) { minDiff = d; blX = px; blY = py; }
+
+            if (px > 0 && bin[p - 1] && !visited[p - 1]) { visited[p - 1] = 1; stack[sp++] = p - 1; }
+            if (px + 1 < w && bin[p + 1] && !visited[p + 1]) { visited[p + 1] = 1; stack[sp++] = p + 1; }
+            if (py > 0 && bin[p - w] && !visited[p - w]) { visited[p - w] = 1; stack[sp++] = p - w; }
+            if (py + 1 < h && bin[p + w] && !visited[p + w]) { visited[p + w] = 1; stack[sp++] = p + w; }
+          }
+
+          if (count < minArea || count > maxArea) continue;
+          const bw = maxX - minX + 1, bh = maxY - minY + 1;
+          if (bw < 28 || bh < 28) continue;
+          const ar = bw / bh;
+          if (ar < 0.45 || ar > 2.2) continue;
+          const boxFill = count / (bw * bh);
+          if (boxFill < 0.14 || boxFill > 0.72) continue;
+
+          const tl = { x: tlX, y: tlY }, tr = { x: trX, y: trY }, br = { x: brX, y: brY }, bl = { x: blX, y: blY };
+          // Sample 4 inner corner positioning blocks
+          const vals = CORNERS_UV.map((c) => sampleGrayRect(gray, w, h, tl, tr, br, bl, c.u0, c.v0, c.u1, c.v1, 0.2));
+          const minC = Math.min(...vals), maxC = Math.max(...vals);
+          if (maxC - minC < 32) continue;
+          const threshold = (minC + maxC) * 0.52;
+          const brightIdx = vals.indexOf(maxC);
+          const brightCount = vals.filter((v) => v > threshold).length;
+          if (brightCount !== 1) continue;
+
+          // Map orientation to answer letter
+          const answer = ["B", "A", "D", "C"][brightIdx];
+
+          // Check upright white band (avoid random rectangles)
+          const safeTop = rotateUV(0.5, 0.16, brightIdx);
+          const safeCenter = sampleGrayRect(gray, w, h, tl, tr, br, bl, safeTop.u - 0.08, safeTop.v - 0.04, safeTop.u + 0.08, safeTop.v + 0.04, 0.0);
+          if (safeCenter < threshold * 0.9) continue;
+
+          // Read 3x2 binary seat grid
+          let seat = 0;
+          for (const cell of SEAT_CELLS_UV) {
+            const p0 = rotateUV(cell.u0, cell.v0, brightIdx);
+            const p1 = rotateUV(cell.u1, cell.v1, brightIdx);
+            const val = sampleGrayRect(
+              gray, w, h, tl, tr, br, bl,
+              Math.min(p0.u, p1.u), Math.min(p0.v, p1.v),
+              Math.max(p0.u, p1.u), Math.max(p0.v, p1.v),
+              0.2
+            );
+            if (val < threshold) seat += cell.bit;
+          }
+
+          cards.push({ seat, answer, quad: [tl, tr, br, bl] });
+        }
+      }
+      return { cards, w, h };
+    }
+
+    function drawBoxes(ctx, dw, dh, w, h, cards) {
+      const sx = dw / w, sy = dh / h;
+      ctx.lineWidth = 3.5;
+      ctx.font = "900 15px system-ui, sans-serif";
+      for (const c of cards) {
+        const isAnon = c.seat === 0;
+        const color = isAnon ? "#facc15" : "#22c55e";
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        c.quad.forEach((p, idx) => {
+          const x = p.x * sx, y = p.y * sy;
+          if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.closePath();
+        ctx.stroke();
+
+        const cx = (c.quad[0].x + c.quad[2].x) * 0.5 * sx;
+        const cy = (c.quad[0].y + c.quad[2].y) * 0.5 * sy;
+        const txt = isAnon ? `未塗 (${c.answer})` : `#${String(c.seat).padStart(2, "0")} → ${c.answer}`;
+        const tw = ctx.measureText(txt).width + 14;
+        ctx.fillStyle = "rgba(15,23,42,0.88)";
+        ctx.fillRect(cx - tw / 2, cy - 13, tw, 26);
+        ctx.fillStyle = color;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(txt, cx, cy);
+      }
+    }
+
+    // --- Camera & Loop ---
+    const video = $("video");
+    const overlay = $("overlay");
+    const octx = overlay.getContext("2d");
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play().catch(() => {});
+        videoTrack = stream.getVideoTracks()[0];
+        const caps = videoTrack.getCapabilities?.();
+        if (caps?.torch) $("btnTorch").classList.remove("hidden");
+        requestAnimationFrame(scanLoop);
+      } catch (err) {
+        showToast("無法開啟後置鏡頭，請確認已允許相機權限");
+      }
+    }
+
+    let lastTick = 0;
+    function scanLoop(ts) {
+      requestAnimationFrame(scanLoop);
+      if (mode !== "live" || paused || video.readyState < 2) return;
+      if (ts - lastTick < 140) return; // ~7 FPS balanced for battery & CPU
+      lastTick = ts;
+
+      const rect = video.getBoundingClientRect();
+      if (overlay.width !== Math.round(rect.width) || overlay.height !== Math.round(rect.height)) {
+        overlay.width = Math.round(rect.width);
+        overlay.height = Math.round(rect.height);
+      }
+      octx.clearRect(0, 0, overlay.width, overlay.height);
+
+      const { cards, w, h } = detectCards(video, 520);
+      if (!cards.length) return;
+      drawBoxes(octx, overlay.width, overlay.height, w, h, cards);
+
+      if (roomConfig.status !== "open") return;
+      for (const c of cards) {
+        if (c.seat > 0) {
+          if (lastUploaded.get(c.seat) !== c.answer) {
+            lastUploaded.set(c.seat, c.answer);
+            const devId = "card_" + String(c.seat).padStart(2, "0");
+            writeCardResponse(devId, String(c.seat).padStart(2, "0"), c.answer, "紙卡").then((ok) => {
+              if (ok) {
+                playBeep();
+                navigator.vibrate?.(40);
+                showToast(`已登錄 #${String(c.seat).padStart(2, "0")} → ${c.answer}`);
+              } else {
+                lastUploaded.delete(c.seat);
+              }
+            });
+          }
+        }
+      }
+    }
+
+    // --- UI Controls ---
+    $("btnModeLive").onclick = () => {
+      mode = "live";
+      $("btnModeLive").classList.add("active");
+      $("btnModeSnap").classList.remove("active");
+      $("snapControls").classList.add("hidden");
+      $("snapCanvas").classList.add("hidden");
+    };
+    $("btnModeSnap").onclick = () => {
+      mode = "snap";
+      $("btnModeSnap").classList.add("active");
+      $("btnModeLive").classList.remove("active");
+      $("snapControls").classList.remove("hidden");
+      $("btnTakeSnap").classList.remove("hidden");
+      $("btnSendSnap").classList.add("hidden");
+      $("btnRetakeSnap").classList.add("hidden");
+      $("snapCanvas").classList.add("hidden");
+      octx.clearRect(0, 0, overlay.width, overlay.height);
+    };
+    $("btnPause").onclick = () => {
+      paused = !paused;
+      $("btnPause").textContent = paused ? "▶ 繼續" : "⏸ 暫停";
+      $("btnPause").classList.toggle("on", paused);
+    };
+    $("btnBeep").onclick = () => {
+      beepOn = !beepOn;
+      $("btnBeep").textContent = beepOn ? "🔊" : "🔇";
+      $("btnBeep").classList.toggle("on", beepOn);
+    };
+    $("btnTorch").onclick = async () => {
+      if (!videoTrack) return;
+      torchOn = !torchOn;
+      try {
+        await videoTrack.applyConstraints({ advanced: [{ torch: torchOn }] });
+        $("btnTorch").classList.toggle("on", torchOn);
+      } catch { showToast("此裝置不支援補光燈"); }
+    };
+    $("btnManualToggle").onclick = () => $("manualDrawer").classList.toggle("hidden");
+
+    $("btnTakeSnap").onclick = () => {
+      if (video.readyState < 2) return showToast("鏡頭畫面尚未就緒");
+      const snapCanvas = $("snapCanvas");
+      const { cards, w, h } = detectCards(video, 960);
+      snapCanvas.width = w; snapCanvas.height = h;
+      const sctx = snapCanvas.getContext("2d");
+      sctx.drawImage(video, 0, 0, w, h);
+      drawBoxes(sctx, w, h, w, h, cards);
+      snapCanvas.classList.remove("hidden");
+      pendingSnapDetections = cards;
+      $("btnTakeSnap").classList.add("hidden");
+      $("btnSendSnap").classList.remove("hidden");
+      $("btnRetakeSnap").classList.remove("hidden");
+      showToast(`共偵測到 ${cards.length} 張紙卡，請確認後送出`);
+    };
+
+    $("btnRetakeSnap").onclick = () => {
+      pendingSnapDetections = [];
+      $("snapCanvas").classList.add("hidden");
+      $("btnTakeSnap").classList.remove("hidden");
+      $("btnSendSnap").classList.add("hidden");
+      $("btnRetakeSnap").classList.add("hidden");
+    };
+
+    $("btnSendSnap").onclick = async () => {
+      if (!pendingSnapDetections.length) return showToast("沒有偵測到任何紙卡");
+      const ts = Date.now();
+      let okCount = 0;
+      for (let i = 0; i < pendingSnapDetections.length; i++) {
+        const c = pendingSnapDetections[i];
+        const devId = c.seat > 0 ? ("card_" + String(c.seat).padStart(2, "0")) : (`anon_${ts}_${i}`);
+        const seatNo = c.seat > 0 ? String(c.seat).padStart(2, "0") : "匿名";
+        const ok = await writeCardResponse(devId, seatNo, c.answer, c.seat > 0 ? "紙卡" : "快拍紙卡");
+        if (ok) okCount++;
+      }
+      playBeep();
+      navigator.vibrate?.(60);
+      showToast(`✅ 已同步送出 ${okCount} 筆紙卡作答！`);
+      $("btnRetakeSnap").click();
+    };
+
+    $("btnManualSave").onclick = async () => {
+      const seat = Number($("inpManualSeat").value);
+      const ans = $("selManualAns").value;
+      if (!seat || seat < 1 || seat > 63) return showToast("請輸入 1–63 號");
+      const devId = "card_" + String(seat).padStart(2, "0");
+      const ok = await writeCardResponse(devId, String(seat).padStart(2, "0"), ans, "手動補登");
+      if (ok) {
+        lastUploaded.set(seat, ans);
+        showToast(`已補登 #${String(seat).padStart(2, "0")} → ${ans}`);
+        $("inpManualSeat").value = "";
+      }
+    };
+
+    initFirebase();
+    startCamera();
+  </script>
+</body>
+</html>
